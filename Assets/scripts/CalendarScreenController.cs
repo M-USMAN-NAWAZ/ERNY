@@ -744,7 +744,11 @@ public sealed class CalendarScreenController : MonoBehaviour
         if (eventNameInput == null)
             BuildEntryControls();
         eventNameInput.lineType = InputField.LineType.SingleLine;
-        eventNameInput.onSubmit.AddListener(_ => SubmitCalendarEvent());
+        eventNameInput.onSubmit.AddListener(value =>
+        {
+            if (!eventNameInput.wasCanceled && !string.IsNullOrWhiteSpace(value))
+                SubmitCalendarEvent();
+        });
         addEventButton.gameObject.SetActive(false);
         monthYearButton.onClick.AddListener(() =>
         {

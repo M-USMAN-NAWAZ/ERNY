@@ -3636,32 +3636,33 @@ public static int checkappopened;
             ? race.name + " - " + entry.name : race.name;
     }
 
-    internal static bool HasDiscoveredRace(RaceDiscoveryController.RaceResult race, RaceDiscoveryController.RaceEntry entry)
+    internal static bool HasDiscoveredRace(RaceDiscoveryController.RaceResult race)
     {
-        if (entry.date == default || ApiRequestGenerator.guestlogin != 0) return false;
-        string name = DiscoveredRaceName(race, entry);
+        if (race == null || ApiRequestGenerator.guestlogin != 0) return false;
         return PRracerecord.instance?.reacerecords?.Any(record =>
-            EventDateParser.TryParse(record?.eventDate, out DateTime day) && day == entry.date.Date &&
-            (string.Equals(record.eventName, name, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(record.eventName, race.name, StringComparison.OrdinalIgnoreCase)) &&
-            string.Equals(record.city, race.location, StringComparison.OrdinalIgnoreCase)) == true;
+            EventDateParser.TryParse(record?.eventDate, out DateTime day) &&
+            string.Equals(record.city, race.location, StringComparison.OrdinalIgnoreCase) &&
+            (day == race.sortDate.Date && string.Equals(record.eventName, race.name, StringComparison.OrdinalIgnoreCase) ||
+             race.entries?.Any(entry => entry.date.Date == day &&
+                 (string.Equals(record.eventName, race.name, StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(record.eventName, DiscoveredRaceName(race, entry), StringComparison.OrdinalIgnoreCase))) == true)) == true;
     }
 
     internal void SaveDiscoveredRace(RaceDiscoveryController.RaceResult race,
-        RaceDiscoveryController.RaceEntry entry, Action<string> complete)
+        Action<string> complete)
     {
         if (ApiRequestGenerator.guestlogin != 0 || string.IsNullOrEmpty(apigetter.jwt))
         {
             complete("Sign in to Erny before adding this race.");
             return;
         }
-        if (entry.date == default || string.IsNullOrWhiteSpace(race.location))
+        if (race.sortDate == default || string.IsNullOrWhiteSpace(race.location))
         {
             complete("RunSignup didn't provide a race date or city. Add this race manually in Erny.");
             return;
         }
 
-        if (HasDiscoveredRace(race, entry))
+        if (HasDiscoveredRace(race))
         {
             complete(null);
             screencurenter(1);
@@ -3673,7 +3674,7 @@ public static int checkappopened;
         {
             foreach (var record in records)
             {
-                if (!EventDateParser.TryParse(record?.eventDate, out DateTime day) || day.Year != entry.date.Year)
+                if (!EventDateParser.TryParse(record?.eventDate, out DateTime day) || day.Year != race.sortDate.Year)
                     continue;
                 count++;
             }
@@ -3684,18 +3685,21 @@ public static int checkappopened;
             return;
         }
 
-        var distance = RunSignupRaceSearch.ImportDistance(entry.distance, out string eventType);
+        string startTime = race.entries?.Length == 1 ? race.entries[0].startTime : null;
         var data = new eventdata2send {
-            eventName = race.name, city = race.location, eventType = eventType,
-            eventDate = entry.date.ToString("MMMM/dd/yyyy", CultureInfo.InvariantCulture),
+            eventName = race.name, city = race.location, eventType = "OTHER",
+            eventDate = race.sortDate.ToString("MMMM/dd/yyyy", CultureInfo.InvariantCulture),
             time = "00:00:00",
-            distance = distance, race = "000000", theme = "baloon", victoryCity = "I DID IT!",
+            distance = new Distance { istance = "00.00.00", unit = "km" }, race = "000000", theme = "baloon", victoryCity = "I DID IT!",
             @virtual = "no", personarecord = "no", position = "", totalpeople = "", image = "",
             goals = new List<Goal>(), galleryImages = new List<string>(),
             journal = new Journal { pre = "", post = "", race = "", Next = "",
-                Notes = string.IsNullOrWhiteSpace(entry.startTime) ? "" : "Scheduled start (RunSignup): " + entry.startTime },
+                Notes = string.IsNullOrWhiteSpace(startTime) ? "" : "Scheduled start (RunSignup): " + startTime },
             result = new Result { myAgeGroup = "", totalAgeGroup = "", myGender = "", totalGender = "" },
-            links = new List<Link> { new Link { title = "Event Guide", url = race.url } }
+            links = new List<Link> {
+                new Link { title = "Event Guide", url = race.url },
+                new Link { title = RunSignupRaceSearch.ImportLinkTitle, url = race.url }
+            }
         };
         StartCoroutine(event_Upload(baseurl + "/v1/event", Newtonsoft.Json.JsonConvert.SerializeObject(data), complete));
     }

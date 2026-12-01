@@ -10,6 +10,13 @@ public static class RunSignupRaceSearch
 {
     public const int PageSize = 15;
     private static readonly CultureInfo US = CultureInfo.GetCultureInfo("en-US");
+    internal const string ImportLinkTitle = "Erny RunSignup Import";
+
+    internal static bool NeedsRaceDetails(string importUrl, string distance, string time) =>
+        !string.IsNullOrEmpty(importUrl) && (!HasNonZeroDigit(distance) || !HasNonZeroDigit(time));
+
+    private static bool HasNonZeroDigit(string value) =>
+        value != null && value.Any(c => c >= '1' && c <= '9');
 
     // Public discovery endpoint; never embed the account API password in a player build.
     public static List<string> BuildUrls(RaceDiscoveryController.SearchFilters f, int page, DateTime today)
@@ -82,8 +89,6 @@ public static class RunSignupRaceSearch
             case "trail": return "trail_race";
             case "virtual": return "virtual_race";
             case "obstacle": return "obstacle_course";
-            case "triathlon": return "triathlon";
-            case "walking": return "walking_only";
             case "running": return "running_race";
             default: return null;
         }
@@ -100,7 +105,34 @@ public static class RunSignupRaceSearch
         }
     }
 
-    public static List<RaceDiscoveryController.RaceResult> Parse(string json)
+    public static List<RaceDiscoveryController.RaceResult> Parse(string json) => Parse(json, out _);
+
+    private static bool IsRunningEvent(JToken entry)
+    {
+        if ((string)entry["volunteer"] == "T") return false;
+        switch (((string)entry["event_type"])?.Trim().ToLowerInvariant())
+        {
+            case "running":
+            case "running_race":
+            case "running_only":
+            case "trail_race":
+            case "open_course_trail":
+            case "ultra":
+            case "obstacle_course":
+                return true;
+            case "virtual_race":
+                var name = WebUtility.HtmlDecode((string)entry["name"]) ?? "";
+                return System.Text.RegularExpressions.Regex.IsMatch(name,
+                    @"\b(run|running|jog|marathon|ultramarathon)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                    && !System.Text.RegularExpressions.Regex.IsMatch(name,
+                    @"\b(swim\w*|cycl\w*|bik\w*|triathlon|duathlon|walk\w*|hike|hiking)\b",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            default:
+                return false;
+        }
+    }
+
+    public static List<RaceDiscoveryController.RaceResult> Parse(string json, out int rawCount)
     {
         using var reader = new Newtonsoft.Json.JsonTextReader(new System.IO.StringReader(json));
         reader.DateParseHandling = Newtonsoft.Json.DateParseHandling.None;
@@ -108,12 +140,14 @@ public static class RunSignupRaceSearch
         if (root["error"] != null) throw new FormatException("RunSignup could not complete this search.");
         var list = root["races"] as JArray;
         if (list == null) throw new FormatException("RunSignup returned an unexpected response.");
+        rawCount = list.Count;
         var results = new List<RaceDiscoveryController.RaceResult>();
         foreach (var item in list)
         {
             var r = item["race"];
             if (r == null || string.IsNullOrWhiteSpace((string)r["name"])) continue;
-            var events = (r["events"] as JArray) ?? new JArray();
+            var events = (r["events"] as JArray)?.OfType<JObject>().Where(IsRunningEvent).ToArray();
+            if (events == null || events.Length == 0) continue;
             string dateText = (string)r["next_date"];
             if (string.IsNullOrWhiteSpace(dateText)) dateText = (string)events.FirstOrDefault()?["start_time"];
             EventDateParser.TryParse(dateText, out DateTime date);

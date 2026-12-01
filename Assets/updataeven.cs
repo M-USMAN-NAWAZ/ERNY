@@ -30,6 +30,7 @@ public class updataeven : MonoBehaviour
     public static Texture2D eventimgetexture;
     public GameObject loader;
     public string id, imagepath;
+    internal string runSignupImportUrl;
     public string baseurl;
     public InputField Eventname;
     public string json2send;
@@ -1221,6 +1222,8 @@ public class updataeven : MonoBehaviour
         }
 
 
+        if (!string.IsNullOrEmpty(runSignupImportUrl))
+            linkgoals.Add(new Link { title = RunSignupRaceSearch.ImportLinkTitle, url = runSignupImportUrl });
         eventsenddata.links = linkgoals;
 
         guestlinkgoals = eventsenddata.links;
@@ -1501,7 +1504,9 @@ public class updataeven : MonoBehaviour
         newsavessss myDeserializedClass = Newtonsoft.Json.JsonConvert.DeserializeObject<newsavessss>(request.downloadHandler.text);
         if (request.responseCode == 200)
         {
-            if (FutureEventCountdown.IsFutureEvent(myDeserializedClass.response.@event.eventDate))
+            var savedEvent = myDeserializedClass.response.@event;
+            if (FutureEventCountdown.IsFutureEvent(savedEvent.eventDate) ||
+                RunSignupRaceSearch.NeedsRaceDetails(runSignupImportUrl, savedEvent.distance?.istance, savedEvent.time))
             {
                 EventGalleryPicker.Instance?.ResetImages();
                 loader.SetActive(false);

@@ -383,6 +383,7 @@ string[] textSplit ;
 
     public void edit()
     {
+        update.runSignupImportUrl = myreceivedata.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url;
 
         EventGalleryPicker.Instance?.PrepareForUpdate(
             myreceivedata.galleryImages);

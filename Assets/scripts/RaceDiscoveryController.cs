@@ -38,6 +38,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     [SerializeField] private InputField homeSearch, raceName, resultsSearch, zip, minDistance, maxDistance;
     [SerializeField] private Dropdown state;
     [SerializeField] private Dropdown raceType, radius, country, fromMonth, toMonth;
+    [SerializeField, HideInInspector] private bool eventOptionStyleApplied;
     [SerializeField] private Toggle metric;
     [SerializeField] private Button filterButton, closeFilters, startButton, closeResults, editFilters, clearFilters;
     [SerializeField] private Text filterCount, status;
@@ -49,7 +50,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     [SerializeField] private Text pageLabel;
     private readonly List<RaceResult> races = new List<RaceResult>();
     private readonly List<GameObject> rows = new List<GameObject>();
-    private bool bound, searching;
+    private bool bound, searching, returnToResults;
     private int page = 1;
     private UnityWebRequest activeRequest;
     private readonly List<UnityEngine.Object> logoAssets = new List<UnityEngine.Object>();
@@ -68,7 +69,6 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     [SerializeField] private Dropdown eventChoice;
     [SerializeField] private InputField finishTime;
     private RaceResult selectedRace;
-    private RaceEntry[] entries;
     private Uri raceAddress;
     private bool savingRace, browserAvailable, racePageBound;
     private Image raceRegisterIcon;
@@ -203,6 +203,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         c.Label("City, State", c.rowTemplate.transform, .045f, .08f, .955f, .17f).name = "Location";
         c.Label("Distances", c.rowTemplate.transform, .045f, .015f, .955f, .08f).name = "Distances";
         c.rowTemplate.SetActive(false); c.filtersPanel.SetActive(false); c.resultsPanel.SetActive(false);
+        c.ApplyEventDropdownStyle(owner.monthh);
         c.CurrentFilters = new SearchFilters();
         return c;
     }
@@ -212,24 +213,122 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         if (bound) return;
         bound = true;
         EnsurePagination();
+        status.transform.SetAsLastSibling();
         EnsureStateDropdown();
+        ApplyEventDropdownStyle(owner.monthh);
         country.onValueChanged.AddListener(_ => RefreshStates());
         filterButton.onClick.AddListener(OpenFilters);
-        closeFilters.onClick.AddListener(() => filtersPanel.SetActive(false));
+        closeFilters.onClick.AddListener(() =>
+        {
+            filtersPanel.SetActive(false);
+            if (returnToResults) resultsPanel.SetActive(true);
+        });
         closeResults.onClick.AddListener(Hide);
         editFilters.onClick.AddListener(OpenFilters);
         startButton.onClick.AddListener(Submit);
         clearFilters.onClick.AddListener(Clear);
-        homeSearch.onSubmit.AddListener(value => { raceName.text = value; Submit(); });
-        resultsSearch.onSubmit.AddListener(value => { raceName.text = value; Submit(); });
+        homeSearch.onSubmit.AddListener(value => QueueSearchInput(homeSearch, value));
+        resultsSearch.onSubmit.AddListener(value => QueueSearchInput(resultsSearch, value));
         CurrentFilters = new SearchFilters();
+    }
+
+    public bool ApplyEventDropdownStyle(Dropdown source)
+    {
+        if (eventOptionStyleApplied || source == null || source.template == null || source.itemText == null)
+            return false;
+        var arrow = source.transform.Find("Arrow");
+        foreach (var drop in new[] { raceType, radius, country, state, fromMonth, toMonth })
+        {
+            if (drop == null) continue;
+            var caption = drop.captionText;
+#if UNITY_EDITOR
+            if (!Application.isPlaying) UnityEditor.Undo.RecordObjects(
+                new UnityEngine.Object[] { this, drop, caption, caption.rectTransform },
+                "Match event dropdown style");
+#endif
+            var currentArrow = drop.transform.Find("Arrow");
+            var originalArrow = drop.transform.Find("v");
+            if (originalArrow != null && originalArrow.GetComponent<Image>() != null)
+                Remove(currentArrow);
+            else if (currentArrow != null && currentArrow.GetComponent<Text>() != null && arrow != null)
+            {
+                Remove(currentArrow);
+                Copy(arrow, drop.transform);
+            }
+
+            Remove(drop.template);
+            var clone = (RectTransform)Copy(source.template, drop.transform);
+            clone.sizeDelta = new Vector2(0, clone.sizeDelta.y);
+            clone.anchoredPosition = new Vector2(0, clone.anchoredPosition.y);
+            drop.template = clone;
+            drop.itemText = clone.GetComponentInChildren<Toggle>(true).GetComponentInChildren<Text>(true);
+            if (caption.alignment != TextAnchor.MiddleLeft)
+                Place(caption.rectTransform, .04f, .04f, .87f, .96f);
+            caption.alignment = TextAnchor.MiddleLeft;
+            caption.font = bodyFont;
+            caption.color = Navy;
+            caption.fontSize = caption.resizeTextMaxSize = 65;
+            caption.resizeTextMinSize = 26;
+            caption.resizeTextForBestFit = true;
+            drop.RefreshShownValue();
+        }
+        eventOptionStyleApplied = state != null;
+        return true;
+
+        void Remove(Transform old)
+        {
+            if (old == null) return;
+#if UNITY_EDITOR
+            if (!Application.isPlaying) UnityEditor.Undo.DestroyObjectImmediate(old.gameObject);
+            else
+#endif
+            {
+                old.gameObject.SetActive(false);
+                Destroy(old.gameObject);
+            }
+        }
+
+        Transform Copy(Transform style, Transform parent)
+        {
+            var copy = Instantiate(style, parent, false);
+            copy.name = style.name;
+#if UNITY_EDITOR
+            if (!Application.isPlaying) UnityEditor.Undo.RegisterCreatedObjectUndo(copy.gameObject,
+                "Match event dropdown style");
+#endif
+            return copy;
+        }
     }
 
     private void OpenFilters()
     {
+        returnToResults = resultsPanel.activeSelf;
+        raceName.SetTextWithoutNotify(returnToResults ? resultsSearch.text : homeSearch.text);
         resultsPanel.SetActive(false);
-        raceName.text = homeSearch.text;
         filtersPanel.SetActive(true);
+    }
+
+    private void QueueSearchInput(InputField input, string value)
+    {
+        if (!input.wasCanceled) StartCoroutine(SubmitSearchInput(input, value));
+    }
+
+    private IEnumerator SubmitSearchInput(InputField input, string value)
+    {
+        // Native keyboard Done fires before InputField finishes its own text and focus updates.
+        yield return null;
+        if (!input.isActiveAndEnabled || input.wasCanceled || input.text != value) yield break;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            if (input == resultsSearch && searching && !string.IsNullOrEmpty(CurrentFilters?.name))
+            {
+                CancelSearch();
+                SetResults(null);
+            }
+            yield break;
+        }
+        raceName.SetTextWithoutNotify(value);
+        Submit();
     }
 
     public void Hide()
@@ -260,13 +359,17 @@ public sealed class RaceDiscoveryController : MonoBehaviour
             fromMonth = fromMonth.value == 0 ? "" : fromMonth.value.ToString(CultureInfo.InvariantCulture),
             toMonth = toMonth.value == 0 ? "" : toMonth.value.ToString(CultureInfo.InvariantCulture)
         };
-        homeSearch.text = resultsSearch.text = CurrentFilters.name;
+        homeSearch.SetTextWithoutNotify(CurrentFilters.name);
+        resultsSearch.SetTextWithoutNotify(CurrentFilters.name);
         int count = new[] { CurrentFilters.name, CurrentFilters.raceType, CurrentFilters.zip, CurrentFilters.state,
             CurrentFilters.minDistance, CurrentFilters.maxDistance, CurrentFilters.fromMonth, CurrentFilters.toMonth }
             .Count(value => !string.IsNullOrEmpty(value));
         filterCount.text = "Filters (" + count + ")";
         filtersPanel.SetActive(false); resultsPanel.SetActive(true);
         ClearRows();
+        nextPage.gameObject.SetActive(false);
+        previousPage.gameObject.SetActive(false);
+        pageLabel.gameObject.SetActive(false);
         searching = true;
         status.text = "Searching races..."; status.gameObject.SetActive(true);
         if (SearchRequested != null || searchRequested.GetPersistentEventCount() > 0)
@@ -278,6 +381,14 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     {
         searching = false; ClearRows(); races.Clear();
         races.AddRange(results ?? Enumerable.Empty<RaceResult>());
+        bool empty = races.Count == 0;
+        status.text = empty ? "Nothing found" : "";
+        status.gameObject.SetActive(empty);
+        if (empty)
+        {
+            Canvas.ForceUpdateCanvases();
+            return;
+        }
         foreach (var race in races)
         {
             var row = Instantiate(rowTemplate, resultsContent, false); row.name = race.name; rows.Add(row);
@@ -293,8 +404,6 @@ public sealed class RaceDiscoveryController : MonoBehaviour
             });
             row.SetActive(true);
         }
-        status.text = races.Count == 0 ? "No races found. Try changing your filters." : "";
-        status.gameObject.SetActive(races.Count == 0);
         resultsContent.GetComponentInParent<ScrollRect>().verticalNormalizedPosition = 1;
     }
 
@@ -322,17 +431,17 @@ public sealed class RaceDiscoveryController : MonoBehaviour
             raceBackButton.onClick.AddListener(RaceBack);
             raceRegisterButton.onClick.AddListener(AddRace);
             checkoutBackButton.onClick.AddListener(RaceBack);
-            confirmRegistration.onClick.AddListener(() => SaveRace(ChosenEntry));
+            confirmRegistration.onClick.AddListener(AddRace);
             if (finishTime != null) finishTime.gameObject.SetActive(false);
+            if (eventChoice != null) eventChoice.gameObject.SetActive(false);
             foreach (var label in confirmation.GetComponentsInChildren<Text>(true))
-                if (label.text == "Only add this race after completing registration on RunSignup.")
-                    label.text = "Choose which RunSignup event to add to Erny.";
+                if (label.text == "Only add this race after completing registration on RunSignup." ||
+                    label.text == "Choose which RunSignup event to add to Erny.")
+                    label.gameObject.SetActive(false);
         }
         selectedRace = race;
-        entries = race.entries != null && race.entries.Length > 0 ? race.entries
-            : new[] { new RaceEntry { name = race.name, date = race.sortDate } };
         raceAddress = address;
-        SetRaceAdded(entries.Any(entry => eventgetter.HasDiscoveredRace(race, entry)));
+        SetRaceAdded(eventgetter.HasDiscoveredRace(race));
         racePanel.transform.SetAsLastSibling();
         racePanel.SetActive(true);
         LoadRaceAddress(address);
@@ -359,11 +468,9 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         confirmation = Box("Add Registered Race", racePanel.transform, 0, 0, 1, 1, Color.white);
         var panel = confirmation.transform;
         Label("Add to Event List", panel, .08f, .77f, .92f, .9f, true);
-        Label("Choose which RunSignup event to add to Erny.", panel, .08f, .65f, .92f, .77f);
         confirmationStatus = Label("", panel, .08f, .3f, .92f, .43f, false, Red);
         checkoutBackButton = Button("Back to checkout", panel, "Back", .08f, .19f, .34f, .28f);
         confirmRegistration = Button("Save race", panel, "Add to Event List", .38f, .19f, .92f, .28f);
-        eventChoice = Drop("Race Event", panel, new[] { "Select your event" }, .08f, .55f, .92f, .64f);
         confirmation.SetActive(false);
         racePanel.SetActive(false);
         return racePanel;
@@ -384,35 +491,26 @@ public sealed class RaceDiscoveryController : MonoBehaviour
             if (browserAvailable && browserStatus.text != browser.Status) browserStatus.text = browser.Status;
         }
 #if UNITY_ANDROID && !UNITY_EDITOR
-        if (Input.GetKeyDown(KeyCode.Escape)) RaceBack();
+        if (UnityEngine.Input.GetKeyDown(KeyCode.Escape)) RaceBack();
 #endif
     }
 
     private void AddRace()
     {
         if (savingRace) return;
-        if (raceAdded || entries.Any(entry => eventgetter.HasDiscoveredRace(selectedRace, entry)))
+        if (raceAdded || eventgetter.HasDiscoveredRace(selectedRace))
         {
             owner.screencurenter(1);
             return;
         }
-        if (entries.Length == 1) SaveRace(entries[0]);
-        else ShowEventPicker("");
+        SaveRace();
     }
 
-    private void ShowEventPicker(string message)
+    private void ShowSaveError(string message)
     {
         browser.SetVisible(false);
         confirmation.SetActive(true);
         confirmationStatus.text = message;
-        eventChoice.gameObject.SetActive(entries.Length > 1);
-        eventChoice.ClearOptions();
-        var options = entries.Select(entry => entry.name + (entry.date == default ? ""
-            : " (" + entry.date.ToString("M/d/yy", CultureInfo.InvariantCulture) + ")")).ToList();
-        if (entries.Length > 1) options.Insert(0, "Select your event");
-        eventChoice.AddOptions(options);
-        eventChoice.SetValueWithoutNotify(0);
-        eventChoice.RefreshShownValue();
     }
 
     private void SetRaceAdded(bool added)
@@ -427,25 +525,17 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         if (raceAction != null) raceAction.text = added ? "Added" : "Add";
     }
 
-    private RaceEntry ChosenEntry => entries.Length == 1 ? entries[0]
-        : eventChoice.value == 0 ? null : entries[eventChoice.value - 1];
-
-    private void SaveRace(RaceEntry entry)
+    private void SaveRace()
     {
-        if (savingRace || entry == null)
-        {
-            if (!savingRace) confirmationStatus.text = "Select the event you want to add.";
-            return;
-        }
         savingRace = true;
         confirmRegistration.interactable = false;
         confirmationStatus.text = "Saving race...";
-        owner.SaveDiscoveredRace(selectedRace, entry, error => {
+        owner.SaveDiscoveredRace(selectedRace, error => {
             savingRace = false;
             confirmRegistration.interactable = true;
             if (error == null) SetRaceAdded(true);
             else if (confirmation.activeSelf) confirmationStatus.text = error;
-            else if (racePanel.activeInHierarchy) ShowEventPicker(error);
+            else if (racePanel.activeInHierarchy) ShowSaveError(error);
         });
     }
 
@@ -481,9 +571,15 @@ public sealed class RaceDiscoveryController : MonoBehaviour
 
     public void Clear()
     {
-        raceName.text = homeSearch.text = resultsSearch.text = zip.text = minDistance.text = maxDistance.text = "";
-        raceType.value = radius.value = country.value = fromMonth.value = toMonth.value = 0;
-        state.value = 0;
+        CancelSearch();
+        foreach (var input in new[] { raceName, homeSearch, resultsSearch, zip, minDistance, maxDistance })
+        {
+            input.DeactivateInputField();
+            input.SetTextWithoutNotify("");
+        }
+        raceType.value = radius.value = fromMonth.value = toMonth.value = 0;
+        country.SetValueWithoutNotify(0);
+        RefreshStates();
         metric.isOn = false; Submit();
     }
 
@@ -536,22 +632,43 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         List<string> urls;
         try { urls = RunSignupRaceSearch.BuildUrls(CurrentFilters, page, DateTime.Today); }
         catch (ArgumentException e) { ShowMessage(e.Message); yield break; }
-        var found = new Dictionary<string, RaceResult>(); bool hasMore = false;
+        var found = new Dictionary<string, RaceResult>();
+        bool hasMore = false, receivedResults = false;
+        string error = "Race search failed. Please try again.";
+        double deadline = Time.realtimeSinceStartupAsDouble + 12;
         foreach (string url in urls)
         {
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (now >= deadline) break;
+            double requestDeadline = Math.Min(deadline, now + 5);
             using (var request = UnityWebRequest.Get(url))
             {
-                activeRequest = request; request.timeout = 20;
-                yield return request.SendWebRequest(); activeRequest = null;
-                if (request.result != UnityWebRequest.Result.Success)
-                { ShowMessage("Race search failed. Check your connection and try again. (" + request.responseCode + ")"); yield break; }
+                activeRequest = request; request.timeout = 5;
+                var operation = request.SendWebRequest();
+                while (!operation.isDone && Time.realtimeSinceStartupAsDouble < requestDeadline)
+                    yield return null;
+                bool completed = operation.isDone;
+                if (!completed) request.Abort();
+                activeRequest = null;
+                if (!completed || request.result != UnityWebRequest.Result.Success)
+                {
+                    error = "Race search failed. Check your connection and try again.";
+                    continue;
+                }
                 List<RaceResult> batch;
-                try { batch = RunSignupRaceSearch.Parse(request.downloadHandler.text); }
-                catch (Exception) { ShowMessage("RunSignup returned an unexpected response. Please try again."); yield break; }
-                hasMore |= batch.Count >= RunSignupRaceSearch.PageSize;
+                int rawCount;
+                try { batch = RunSignupRaceSearch.Parse(request.downloadHandler.text, out rawCount); }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("Couldn't read a RunSignup search response: " + e.GetType().Name);
+                    continue;
+                }
+                receivedResults = true;
+                hasMore |= rawCount >= RunSignupRaceSearch.PageSize;
                 foreach (var race in batch) if (!string.IsNullOrWhiteSpace(race.id)) found[race.id] = race;
             }
         }
+        if (!receivedResults) { ShowMessage(error); yield break; }
         SetResults(found.Values.OrderBy(r => r.sortDate).ThenBy(r => r.name));
         pageLabel.text = "Page " + page;
         nextPage.gameObject.SetActive(hasMore); previousPage.gameObject.SetActive(page > 1); pageLabel.gameObject.SetActive(true);
@@ -627,7 +744,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         go.GetComponent<Image>().sprite = fieldSprite; go.GetComponent<Image>().type = Image.Type.Sliced;
         var drop = go.AddComponent<Dropdown>(); drop.targetGraphic = go.GetComponent<Image>();
         drop.captionText = Label(options[0], go.transform, .04f, .04f, .87f, .96f);
-        Label("v", go.transform, .9f, .05f, .98f, .95f);
+        Label("v", go.transform, .9f, .05f, .98f, .95f).name = "Arrow";
         drop.AddOptions(options.ToList());
         var template = Box("Template", go.transform, 0, 0, 1, 0, Color.white);
         var tr = (RectTransform)template.transform; tr.pivot = new Vector2(.5f, 1); tr.sizeDelta = new Vector2(0, 500);

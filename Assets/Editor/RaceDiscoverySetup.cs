@@ -74,6 +74,25 @@ public static class RaceDiscoverySetup
         Debug.Log(InstallRacePage(scene));
     }
 
+    [MenuItem("Tools/Erny/Match Discover Dropdowns to Event Forms")]
+    public static void MatchDropdowns()
+    {
+        var scene = SceneManager.GetSceneByPath(MainScene);
+        if (!scene.isLoaded || EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.LogWarning("Open 4. MainScreens and exit Play Mode first.");
+            return;
+        }
+        var owner = scene.GetRootGameObjects().SelectMany(go => go.GetComponentsInChildren<eventgetter>(true))
+            .FirstOrDefault();
+        var controller = owner?.panels[0].GetComponentInChildren<RaceDiscoveryController>(true);
+        if (controller != null && controller.ApplyEventDropdownStyle(owner.monthh))
+        {
+            EditorSceneManager.MarkSceneDirty(scene);
+            Selection.activeGameObject = controller.gameObject;
+        }
+    }
+
     private static string InstallRacePage(Scene scene)
     {
         var controller = scene.GetRootGameObjects()

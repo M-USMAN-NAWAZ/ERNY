@@ -16,24 +16,27 @@ extern "C" int ErnyRenderPacketPdf(const char *input, const char *output, int in
         CGFloat height = (rotation % 180 == 0) ? box.size.height : box.size.width;
         if (!(width > 0 && height > 0)) { CGPDFDocumentRelease(pdf); return 0; }
         CGFloat scale = 1600 / MAX(width, height);
-        CGSize size = CGSizeMake(MAX(1, round(width * scale)), MAX(1, round(height * scale)));
+        size_t pixelWidth = (size_t)MAX(1, round(width * scale));
+        size_t pixelHeight = (size_t)MAX(1, round(height * scale));
 
-        UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
-        format.scale = 1;
-        format.opaque = YES;
-        UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
-        NSData *png = [renderer PNGDataWithActions:^(UIGraphicsImageRendererContext *target) {
-            CGRect bounds = CGRectMake(0, 0, size.width, size.height);
-            CGContextRef context = target.CGContext;
-            CGContextSetFillColorWithColor(context, UIColor.whiteColor.CGColor);
-            CGContextFillRect(context, bounds);
-            CGContextTranslateCTM(context, 0, size.height);
-            CGContextScaleCTM(context, 1, -1);
-            CGContextConcatCTM(context, CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, bounds, 0, true));
-            CGContextDrawPDFPage(context, page);
-        }];
-        BOOL saved = [png writeToFile:[NSString stringWithUTF8String:output] atomically:YES];
+        // Draw into pixel coordinates directly, without UIKit's point-space transform.
+        CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+        CGContextRef context = CGBitmapContextCreate(nullptr, pixelWidth, pixelHeight, 8, 0,
+            colorSpace, kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(colorSpace);
+        if (!context) { CGPDFDocumentRelease(pdf); return 0; }
+        CGRect bounds = CGRectMake(0, 0, pixelWidth, pixelHeight);
+        CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+        CGContextFillRect(context, bounds);
+        CGContextConcatCTM(context, CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, bounds, 0, true));
+        CGContextDrawPDFPage(context, page);
+        CGImageRef image = CGBitmapContextCreateImage(context);
+        CGContextRelease(context);
         CGPDFDocumentRelease(pdf);
+        if (!image) return 0;
+        NSData *png = UIImagePNGRepresentation([UIImage imageWithCGImage:image]);
+        CGImageRelease(image);
+        BOOL saved = [png writeToFile:[NSString stringWithUTF8String:output] atomically:YES];
         return saved ? count : 0;
     }
 }

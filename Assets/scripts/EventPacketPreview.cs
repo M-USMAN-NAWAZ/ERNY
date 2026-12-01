@@ -19,7 +19,11 @@ internal sealed class EventPacketPreview : MonoBehaviour
     private Text message, pageNumber;
     private int pageCount;
     private RectTransform viewport, content;
-    private float pageAspect, pageHeight, pageStride;
+    private ScrollRect scroller;
+    private float pageAspect, pageHeight, pageStride, pageWidth;
+    private float zoom = 1f, appliedZoom;
+    private float pinchDistance;
+    private Camera touchCamera;
     private Vector2 viewportSize;
     private readonly Dictionary<int, RawImage> renderedPages = new Dictionary<int, RawImage>();
     private readonly HashSet<int> failedPages = new HashSet<int>();
@@ -95,10 +99,10 @@ internal sealed class EventPacketPreview : MonoBehaviour
         else if (!ShowImage(sourcePath)) message.text = "Couldn't preview this image.";
     }
 
-    private IEnumerator RenderPage(int page, Action<Texture2D> loaded)
+    private IEnumerator RenderPage(int page, Action<Texture2D> loaded, bool readable = false)
     {
         string input = sourcePath, output = Path.Combine(workFolder, $"page-{page}.png");
-        var cached = ReadCachedPage(output);
+        var cached = ReadCachedPage(output, readable);
         if (cached != null)
         {
             loaded(cached);
@@ -114,20 +118,22 @@ internal sealed class EventPacketPreview : MonoBehaviour
             pageCount = pages;
             TrimPageCache(workFolder, output);
         }
-        loaded(pages > 0 ? ReadImage(output) : null);
+        loaded(pages > 0 ? ReadImage(output, readable) : null);
     }
 
     private IEnumerator ScrollPdf()
     {
         message.text = "Opening PDF...";
         Texture2D firstPage = null;
-        yield return RenderPage(0, image => firstPage = image);
+        yield return RenderPage(0, image => firstPage = image, readable: true);
         if (firstPage == null)
         {
             message.text = "Couldn't preview this PDF.";
             yield break;
         }
         pageAspect = firstPage.height / (float)firstPage.width;
+        zoom = ReadingZoom(firstPage.GetPixels32(), firstPage.width, firstPage.height);
+        firstPage.Apply(false, true);
         BuildScroller();
         LayoutPages();
         AddPage(0, firstPage);
@@ -163,10 +169,10 @@ internal sealed class EventPacketPreview : MonoBehaviour
         }
     }
 
-    private static Texture2D ReadCachedPage(string path)
+    private static Texture2D ReadCachedPage(string path, bool readable)
     {
         if (!File.Exists(path)) return null;
-        var image = ReadImage(path);
+        var image = ReadImage(path, readable);
         if (image == null) return null;
         try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
         catch (IOException) { }
@@ -202,6 +208,28 @@ internal sealed class EventPacketPreview : MonoBehaviour
         return (first, last);
     }
 
+    internal static float ReadingZoom(Color32[] pixels, int width, int height)
+    {
+        int left = width, right = -1;
+        for (int x = 0; x < width; x++)
+        {
+            int marks = 0;
+            for (int y = 0; y < height; y++)
+            {
+                var pixel = pixels[y * width + x];
+                if (pixel.r > 220 && pixel.g > 220 && pixel.b > 220) continue;
+                if (++marks < 3) continue;
+                left = Mathf.Min(left, x);
+                right = x;
+                break;
+            }
+        }
+        if (right <= left) return 1f;
+        // Fit the centered ink, not the paper margins. The full page stays available by panning.
+        float fraction = Mathf.Max(width - 2 * left, 2 * (right + 1) - width) / (float)width;
+        return Mathf.Clamp(.90f / fraction, 1f, 2f);
+    }
+
     private int MissingPage(int first, int last)
     {
         for (int i = first; i <= last; i++)
@@ -213,12 +241,15 @@ internal sealed class EventPacketPreview : MonoBehaviour
     {
         var image = preview.PreviewImage;
         image.enabled = false;
+        var frame = image.rectTransform;
+        frame.anchorMin = new Vector2(.04f, frame.anchorMin.y);
+        frame.anchorMax = new Vector2(.96f, frame.anchorMax.y);
         var area = new GameObject("PDF Scroll Area", typeof(RectTransform), typeof(Image), typeof(RectMask2D),
             typeof(ScrollRect), typeof(Button));
         area.layer = gameObject.layer;
         viewport = (RectTransform)area.transform;
         viewport.SetParent(image.rectTransform, false);
-        viewport.anchorMin = Vector2.zero;
+        viewport.anchorMin = new Vector2(0f, .08f);
         viewport.anchorMax = Vector2.one;
         viewport.offsetMin = viewport.offsetMax = Vector2.zero;
         area.GetComponent<Image>().color = Color.clear;
@@ -230,25 +261,83 @@ internal sealed class EventPacketPreview : MonoBehaviour
         content.anchorMax = Vector2.one;
         content.pivot = new Vector2(.5f, 1);
         content.anchoredPosition = Vector2.zero;
-        var scroll = area.GetComponent<ScrollRect>();
-        scroll.viewport = viewport;
-        scroll.content = content;
-        scroll.horizontal = false;
-        scroll.movementType = ScrollRect.MovementType.Clamped;
-        scroll.scrollSensitivity = 100;
+        scroller = area.GetComponent<ScrollRect>();
+        scroller.viewport = viewport;
+        scroller.content = content;
+        scroller.movementType = ScrollRect.MovementType.Clamped;
+        scroller.scrollSensitivity = 100;
+        var canvas = viewport.GetComponentInParent<Canvas>().rootCanvas;
+        touchCamera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        pageNumber.rectTransform.SetParent(frame, false);
+        pageNumber.rectTransform.anchorMin = new Vector2(.38f, 0f);
+        pageNumber.rectTransform.anchorMax = new Vector2(.62f, .08f);
         Canvas.ForceUpdateCanvases();
     }
 
-    private void LayoutPages()
+    private void Update()
     {
-        var size = viewport.rect.size;
-        if (size == viewportSize && pageStride > 0) return;
-        float pageOffset = pageStride > 0 ? content.anchoredPosition.y / pageStride : 0;
+        if (scroller == null) return;
+        int touches = Input.touchCount;
+        if (touches != 2)
+        {
+            pinchDistance = 0f;
+            // Wait for a fresh drag rather than resuming the old one with stale pointer coordinates.
+            if (touches == 0 && !scroller.enabled) scroller.enabled = true;
+            return;
+        }
+
+        var first = Input.GetTouch(0);
+        var second = Input.GetTouch(1);
+        if (first.phase == TouchPhase.Ended || first.phase == TouchPhase.Canceled ||
+            second.phase == TouchPhase.Ended || second.phase == TouchPhase.Canceled)
+        {
+            pinchDistance = 0f;
+            return;
+        }
+        float distance = Vector2.Distance(first.position, second.position);
+        if (pinchDistance <= 0f)
+        {
+            if (distance < 1f ||
+                !RectTransformUtility.RectangleContainsScreenPoint(viewport, first.position, touchCamera) ||
+                !RectTransformUtility.RectangleContainsScreenPoint(viewport, second.position, touchCamera)) return;
+            scroller.StopMovement();
+            scroller.enabled = false;
+            pinchDistance = distance;
+            return;
+        }
+        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(viewport,
+            (first.position + second.position) * .5f, touchCamera, out var focus))
+        {
+            zoom = PinchZoom(zoom, pinchDistance, distance);
+            LayoutPages(focus);
+        }
+        pinchDistance = Mathf.Max(1f, distance);
+    }
+
+    internal static float PinchZoom(float current, float previousDistance, float distance) =>
+        Mathf.Clamp(current * Mathf.Max(1f, distance) / previousDistance, 1f, 2f);
+
+    private void LayoutPages(Vector2? focus = null)
+    {
+        var frame = viewport.rect;
+        var size = frame.size;
+        if (size == viewportSize && zoom == appliedZoom && pageStride > 0) return;
+        float focusY = focus.HasValue ? frame.yMax - focus.Value.y : 0f;
+        float focusX = focus.HasValue ? focus.Value.x - frame.center.x : 0f;
+        float pageOffset = pageStride > 0 ? (content.anchoredPosition.y + focusY) / pageStride : 0;
+        float extraWidth = size.x * (zoom - 1f);
+        float horizontal = appliedZoom > 0f
+            ? Mathf.Clamp(focusX + (content.anchoredPosition.x - focusX) * zoom / appliedZoom,
+                -extraWidth * .5f, extraWidth * .5f) : 0f;
         viewportSize = size;
-        pageHeight = Mathf.Max(1, size.x) * Mathf.Clamp(pageAspect, .25f, 3f);
+        appliedZoom = zoom;
+        pageWidth = Mathf.Max(1, size.x * zoom);
+        pageHeight = pageWidth * Mathf.Clamp(pageAspect, .25f, 3f);
         pageStride = pageHeight + 24;
-        content.sizeDelta = new Vector2(0, pageStride * pageCount - 24);
-        content.anchoredPosition = Vector2.up * (pageOffset * pageStride);
+        content.sizeDelta = new Vector2(extraWidth, pageStride * pageCount - 24);
+        float maxY = Mathf.Max(0, content.sizeDelta.y - size.y);
+        content.anchoredPosition = new Vector2(horizontal, Mathf.Clamp(pageOffset * pageStride - focusY, 0, maxY));
+        scroller.horizontal = zoom > 1f;
         foreach (var entry in renderedPages) PlacePage(entry.Key, entry.Value);
     }
 
@@ -269,16 +358,16 @@ internal sealed class EventPacketPreview : MonoBehaviour
         var rect = image.rectTransform;
         rect.anchorMin = rect.anchorMax = new Vector2(.5f, 1);
         rect.anchoredPosition = Vector2.down * (index * pageStride + pageHeight * .5f);
-        float scale = Mathf.Min(viewportSize.x / image.texture.width, pageHeight / image.texture.height);
+        float scale = Mathf.Min(pageWidth / image.texture.width, pageHeight / image.texture.height);
         rect.sizeDelta = new Vector2(image.texture.width * scale, image.texture.height * scale);
     }
 
-    private static Texture2D ReadImage(string path)
+    private static Texture2D ReadImage(string path, bool readable = false)
     {
         var image = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         try
         {
-            if (image.LoadImage(File.ReadAllBytes(path), true)) return image;
+            if (image.LoadImage(File.ReadAllBytes(path), !readable)) return image;
         }
         catch (IOException) { }
         Destroy(image);
