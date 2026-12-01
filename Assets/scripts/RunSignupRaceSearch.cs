@@ -8,7 +8,7 @@ using UnityEngine;
 
 public static class RunSignupRaceSearch
 {
-    public const int PageSize = 15;
+    public const int PageSize = 50;
     private static readonly CultureInfo US = CultureInfo.GetCultureInfo("en-US");
     internal const string ImportLinkTitle = "Erny RunSignup Import";
 

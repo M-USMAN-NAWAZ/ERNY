@@ -51,8 +51,14 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     private readonly List<RaceResult> races = new List<RaceResult>();
     private readonly List<GameObject> rows = new List<GameObject>();
     private bool bound, searching, returnToResults;
+    private const int ResultsPerPage = 10;
+    private readonly List<RaceResult> searchMatches = new List<RaceResult>();
+    private readonly HashSet<string> searchIds = new HashSet<string>();
+    private int[] sourcePages;
+    private DateTime searchDate;
     private int page = 1;
     private UnityWebRequest activeRequest;
+    private Sprite distancePill;
     private readonly List<UnityEngine.Object> logoAssets = new List<UnityEngine.Object>();
     private static readonly Color Navy = new Color32(43, 53, 89, 255);
     private static readonly Color Red = new Color32(181, 81, 96, 255);
@@ -342,6 +348,10 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     {
         CancelSearch();
         page = 1;
+        searchMatches.Clear();
+        searchIds.Clear();
+        sourcePages = null;
+        searchDate = DateTime.Today;
         if (!ValidDistance(minDistance.text) || !ValidDistance(maxDistance.text))
         { ShowMessage("Please enter valid positive distances."); return; }
         if (float.TryParse(minDistance.text, NumberStyles.Float, CultureInfo.InvariantCulture, out float min)
@@ -389,13 +399,14 @@ public sealed class RaceDiscoveryController : MonoBehaviour
             Canvas.ForceUpdateCanvases();
             return;
         }
+        if (resultsContent.rect.width <= 0) Canvas.ForceUpdateCanvases();
         foreach (var race in races)
         {
             var row = Instantiate(rowTemplate, resultsContent, false); row.name = race.name; rows.Add(row);
             row.transform.Find("Name").GetComponent<Text>().text = race.name;
             row.transform.Find("Date").GetComponent<Text>().text = race.date;
             row.transform.Find("Location").GetComponent<Text>().text = race.location;
-            row.transform.Find("Distances").GetComponent<Text>().text = race.distances;
+            StyleResultCard(row.transform, race.distances, resultsContent.rect.width);
             var logo = row.transform.Find("Logo").GetComponent<Image>();
             logo.sprite = race.logo; logo.enabled = race.logo != null;
             row.GetComponent<Button>().onClick.AddListener(() => {
@@ -404,7 +415,91 @@ public sealed class RaceDiscoveryController : MonoBehaviour
             });
             row.SetActive(true);
         }
+        Canvas.ForceUpdateCanvases();
         resultsContent.GetComponentInParent<ScrollRect>().verticalNormalizedPosition = 1;
+    }
+
+    private void StyleResultCard(Transform card, string distances, float cardWidth)
+    {
+        SetRow((RectTransform)card.Find("Logo"), .19f, .81f, 42, 385);
+        StyleText("Name", 72, 445, 122);
+        StyleText("Date", 57, 567, 67);
+        StyleText("Location", 57, 634, 67);
+
+        var tagArea = (RectTransform)card.Find("Distances");
+        var oldLabel = tagArea.GetComponent<Text>();
+        oldLabel.enabled = false;
+        var labels = (distances ?? "").Split(new[] { "   " }, StringSplitOptions.RemoveEmptyEntries);
+        const int tagHeight = 53, gap = 25;
+        float available = Mathf.Max(240f, cardWidth * .91f);
+        float x = 0;
+        int y = 0;
+        foreach (string label in labels)
+        {
+            var tag = Box("Distance tag", tagArea, 0, 0, 1, 1, new Color32(214, 215, 215, 255)).GetComponent<Image>();
+            tag.sprite = GetDistancePill();
+            tag.type = Image.Type.Sliced;
+            tag.raycastTarget = false;
+            var text = Label(label.Trim(), tag.transform, .04f, 0f, .96f, 1f, false, new Color32(77, 77, 77, 255));
+            text.font = oldLabel.font;
+            text.fontSize = 40;
+            text.alignment = TextAnchor.MiddleCenter;
+            text.resizeTextMaxSize = 40;
+            float width = Mathf.Min(available, text.preferredWidth + 65);
+            if (x > 0 && x + width > available) { x = 0; y += tagHeight + gap; }
+            PlaceTag(tag.rectTransform, new Vector2(x, -y), new Vector2(width, tagHeight));
+            x += width + gap;
+        }
+        int tagRowsHeight = labels.Length == 0 ? 0 : y + tagHeight;
+        SetRow(tagArea, .045f, .955f, 716, tagRowsHeight);
+        card.GetComponent<LayoutElement>().preferredHeight = 716 + tagRowsHeight + 52;
+        return;
+
+        void StyleText(string name, int size, float top, float height)
+        {
+            var text = card.Find(name).GetComponent<Text>();
+            text.color = new Color32(20, 20, 20, 255);
+            text.fontSize = text.resizeTextMaxSize = size;
+            text.resizeTextMinSize = 34;
+            SetRow(text.rectTransform, .045f, .955f, top, height);
+        }
+
+        static void SetRow(RectTransform rect, float left, float right, float top, float height)
+        {
+            rect.anchorMin = new Vector2(left, 1);
+            rect.anchorMax = new Vector2(right, 1);
+            rect.pivot = new Vector2(.5f, 1);
+            rect.sizeDelta = new Vector2(0, height);
+            rect.anchoredPosition = new Vector2(0, -top);
+        }
+
+        static void PlaceTag(RectTransform rect, Vector2 point, Vector2 size)
+        {
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
+            rect.anchoredPosition = point;
+            rect.sizeDelta = size;
+        }
+    }
+
+    private Sprite GetDistancePill()
+    {
+        if (distancePill != null) return distancePill;
+        const int size = 54;
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var pixels = new Color32[size * size];
+        float center = (size - 1) * .5f;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - center, dy = y - center;
+                byte alpha = (byte)Mathf.RoundToInt(Mathf.Clamp01(size * .5f - Mathf.Sqrt(dx * dx + dy * dy)) * 255);
+                pixels[y * size + x] = new Color32(255, 255, 255, alpha);
+            }
+        texture.SetPixels32(pixels);
+        texture.Apply(false, true);
+        distancePill = Sprite.Create(texture, new Rect(0, 0, size, size), Vector2.one * .5f, 100f, 0,
+            SpriteMeshType.FullRect, new Vector4(26, 26, 26, 26));
+        return distancePill;
     }
 
     private void OpenRacePage(RaceResult race)
@@ -629,49 +724,69 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     }
     private IEnumerator SearchRunSignup()
     {
-        List<string> urls;
-        try { urls = RunSignupRaceSearch.BuildUrls(CurrentFilters, page, DateTime.Today); }
+        List<string> firstUrls;
+        try { firstUrls = RunSignupRaceSearch.BuildUrls(CurrentFilters, 1, searchDate); }
         catch (ArgumentException e) { ShowMessage(e.Message); yield break; }
-        var found = new Dictionary<string, RaceResult>();
-        bool hasMore = false, receivedResults = false;
-        string error = "Race search failed. Please try again.";
+        sourcePages ??= Enumerable.Repeat(1, firstUrls.Count).ToArray();
+        int pageEnd = page * ResultsPerPage;
         double deadline = Time.realtimeSinceStartupAsDouble + 12;
-        foreach (string url in urls)
+        // Keep one match in reserve so Next normally leads to a page with results.
+        while (searchMatches.Count <= pageEnd && sourcePages.Any(p => p > 0)
+            && Time.realtimeSinceStartupAsDouble < deadline)
         {
-            double now = Time.realtimeSinceStartupAsDouble;
-            if (now >= deadline) break;
-            double requestDeadline = Math.Min(deadline, now + 5);
-            using (var request = UnityWebRequest.Get(url))
+            int roundStart = searchMatches.Count;
+            bool advanced = false;
+            for (int i = 0; i < sourcePages.Length && Time.realtimeSinceStartupAsDouble < deadline; i++)
             {
-                activeRequest = request; request.timeout = 5;
-                var operation = request.SendWebRequest();
-                while (!operation.isDone && Time.realtimeSinceStartupAsDouble < requestDeadline)
-                    yield return null;
-                bool completed = operation.isDone;
-                if (!completed) request.Abort();
-                activeRequest = null;
-                if (!completed || request.result != UnityWebRequest.Result.Success)
+                int upstreamPage = sourcePages[i];
+                if (upstreamPage == 0) continue;
+                string url = upstreamPage == 1 ? firstUrls[i]
+                    : RunSignupRaceSearch.BuildUrls(CurrentFilters, upstreamPage, searchDate)[i];
+                double requestDeadline = Math.Min(deadline, Time.realtimeSinceStartupAsDouble + 5);
+                using (var request = UnityWebRequest.Get(url))
                 {
-                    error = "Race search failed. Check your connection and try again.";
-                    continue;
+                    activeRequest = request; request.timeout = 5;
+                    var operation = request.SendWebRequest();
+                    while (!operation.isDone && Time.realtimeSinceStartupAsDouble < requestDeadline)
+                        yield return null;
+                    bool completed = operation.isDone;
+                    if (!completed) request.Abort();
+                    activeRequest = null;
+                    if (!completed || request.result != UnityWebRequest.Result.Success) continue;
+                    try
+                    {
+                        var batch = RunSignupRaceSearch.Parse(request.downloadHandler.text, out int rawCount);
+                        sourcePages[i] = rawCount >= RunSignupRaceSearch.PageSize ? upstreamPage + 1 : 0;
+                        advanced = true;
+                        foreach (var race in batch)
+                            if (!string.IsNullOrWhiteSpace(race.id) && searchIds.Add(race.id)) searchMatches.Add(race);
+                    }
+                    catch (Exception e)
+                    { Debug.LogWarning("Couldn't read a RunSignup search response: " + e.GetType().Name); }
                 }
-                List<RaceResult> batch;
-                int rawCount;
-                try { batch = RunSignupRaceSearch.Parse(request.downloadHandler.text, out rawCount); }
-                catch (Exception e)
-                {
-                    Debug.LogWarning("Couldn't read a RunSignup search response: " + e.GetType().Name);
-                    continue;
-                }
-                receivedResults = true;
-                hasMore |= rawCount >= RunSignupRaceSearch.PageSize;
-                foreach (var race in batch) if (!string.IsNullOrWhiteSpace(race.id)) found[race.id] = race;
             }
+            searchMatches.Sort(roundStart, searchMatches.Count - roundStart, Comparer<RaceResult>.Create((left, right) =>
+            {
+                int byDate = left.sortDate.CompareTo(right.sortDate);
+                return byDate != 0 ? byDate : string.Compare(left.name, right.name, StringComparison.OrdinalIgnoreCase);
+            }));
+            if (!advanced) break;
         }
-        if (!receivedResults) { ShowMessage(error); yield break; }
-        SetResults(found.Values.OrderBy(r => r.sortDate).ThenBy(r => r.name));
+        bool moreSources = sourcePages.Any(p => p > 0);
+        if (searchMatches.Count < pageEnd && moreSources)
+        {
+            previousPage.gameObject.SetActive(page > 1);
+            nextPage.gameObject.SetActive(false);
+            ShowMessage("Couldn't finish loading this page. Check your connection and try again.");
+            yield break;
+        }
+        // A source can have more raw pages but no more running matches.
+        if (!moreSources && page > 1 && searchMatches.Count <= pageEnd - ResultsPerPage)
+            page--;
+        SetResults(searchMatches.Skip((page - 1) * ResultsPerPage).Take(ResultsPerPage));
         pageLabel.text = "Page " + page;
-        nextPage.gameObject.SetActive(hasMore); previousPage.gameObject.SetActive(page > 1); pageLabel.gameObject.SetActive(true);
+        nextPage.gameObject.SetActive(searchMatches.Count > page * ResultsPerPage || moreSources);
+        previousPage.gameObject.SetActive(page > 1); pageLabel.gameObject.SetActive(races.Count > 0);
         // Download one logo at a time rather than spiking memory with parallel image decodes.
         for (int i = 0; i < races.Count; i++)
         {
@@ -696,7 +811,13 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         searching = false;
     }
     private void OnDisable() { CloseRacePage(); CancelSearch(); }
-    private void OnDestroy() { CancelSearch(); foreach (var asset in logoAssets) Destroy(asset); if (Instance == this) Instance = null; }
+    private void OnDestroy()
+    {
+        CancelSearch();
+        foreach (var asset in logoAssets) Destroy(asset);
+        if (distancePill != null) { Destroy(distancePill.texture); Destroy(distancePill); }
+        if (Instance == this) Instance = null;
+    }
     private static bool ValidDistance(string value) => string.IsNullOrWhiteSpace(value)
         || (float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float n) && n >= 0 && !float.IsInfinity(n));
 
