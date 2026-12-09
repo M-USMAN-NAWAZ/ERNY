@@ -383,7 +383,9 @@ string[] textSplit ;
 
     public void edit()
     {
+        eventgetter.instance?.CloseRunSignupAddedPopup();
         update.runSignupImportUrl = myreceivedata.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url;
+        EventLinkInput.ClearDraft(update.linksurl, update.linksprites);
 
         EventGalleryPicker.Instance?.PrepareForUpdate(
             myreceivedata.galleryImages);
@@ -449,7 +451,16 @@ string[] textSplit ;
         Debug.Log("event date to show for update is : " + myreceivedata.eventDate);
 
         //textSplit = myreceivedata.eventdatetoshow.Split(char.Parse("/"));
-        textSplit = myreceivedata.eventDate.Split(char.Parse("/"));
+        string editDate = myreceivedata.eventDate;
+        if (RunSignupRaceSearch.IsRunSignupImport(update.runSignupImportUrl) &&
+            EventDateParser.TryParse(editDate, out DateTime raceDay))
+        {
+            editDate = raceDay.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            string year = raceDay.Year.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (!update.dropyear.options.Exists(option => option.text == year))
+                update.dropyear.options.Add(new Dropdown.OptionData(year));
+        }
+        textSplit = editDate.Split('/');
 
 
 
@@ -499,7 +510,12 @@ string[] textSplit ;
         {
             update.pr.isOn = false;
         }
-        updategetimagefromtext();
+        if (RunSignupRaceSearch.IsRunSignupImport(update.runSignupImportUrl) &&
+            string.IsNullOrEmpty(myreceivedata.image))
+        {
+            update.hiimage.texture = update.defaultpic != null ? update.defaultpic.texture : null;
+        }
+        else updategetimagefromtext();
 
 
 
@@ -685,111 +701,26 @@ string[] textSplit ;
 
             }
         }
-        //goals
-
-
         if (myreceivedata.goals != null)
         {
-            update.goalscroll.content.GetComponent<VerticalLayoutGroup>().enabled = false;
-
             goalgetter++;
             countofgoals++;
             for (int k = 0; k < myreceivedata.goals.Count; k++)
             {
                 update.countofgoals++;
-                GameObject goalobj = Instantiate(update.gaolspawn, update.goalscroll.content);
+                var saved = myreceivedata.goals[k];
+                var row = Instantiate(update.gaolspawn, update.goalscroll.content).transform;
+                if (k == 0) row.GetChild(2).gameObject.SetActive(false);
 
-
-                if (k == 0)
-                {
-                    update.goalscroll.content.GetChild(0).GetChild(2).gameObject.SetActive(false);
-                }
-
-                if (myreceivedata.goals[k].achieved == "yes")
-                {
-                    Debug.Log("Lalal lala la lale oo");
-                    update.goalscroll.content.GetChild(k).GetChild(1).GetComponent<imagechange>().check = true;
-                    update.goalscroll.content.GetChild(k).GetChild(1).GetChild(0).GetComponent<Image>().sprite = right;
-                }
-                else
-                {
-                    update.goalscroll.content.GetChild(k).GetChild(1).GetChild(0).GetComponent<Image>().sprite = wrong;
-                }
-
-
-                if (myreceivedata.goals[k].goal == "no description")
-                {
-
-                    update.goalscroll.content.GetChild(k).GetChild(0).GetComponent<InputField>().text = "";
-                }
-                else
-                {
-                    update.goalscroll.content.GetChild(k).GetChild(0).GetComponent<InputField>().text = myreceivedata.goals[k].goal;
-                }
+                bool achieved = saved.achieved == "yes";
+                var check = row.GetChild(1);
+                check.GetComponent<imagechange>().check = achieved;
+                check.GetChild(0).GetComponent<Image>().sprite = achieved ? right : wrong;
+                row.GetChild(0).GetComponent<InputField>().text = saved.goal == "no description" ? "" : saved.goal;
             }
-
-            RectTransform cre;
-            cre = goalscroll.GetComponent<RectTransform>();
-            cre.sizeDelta = new Vector2(cre.sizeDelta.x, cre.sizeDelta.y + update.sizeofgoal.y * update.countofgoals);
-            update.goalscroll.GetComponent<RectTransform>().sizeDelta = cre.sizeDelta;
-            update.goalscroll.viewport.sizeDelta = cre.sizeDelta;
-            update.goalscroll.content.sizeDelta = new Vector2(update.sizeofgoal.x, update.sizeofgoal.y * update.countofgoals);
-            float temp = update.sizeofgoal.y * update.countofgoals;
-            if (update.countofgoals < 2)
-            {
-                update.goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight = temp ;
-
-            }else
-            {
-                update.goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight =100+ temp;
-            }
-            update.goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta = new Vector2(update.goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta.x, update.goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight);
-           
-           // update.parentscroll.content.sizeDelta = new Vector2(update.parentscroll.content.sizeDelta.x, update.parentscroll.content.sizeDelta.y + temp);
-
-            
-
-
-         /*   update.goalscroll.content.GetComponent<VerticalLayoutGroup>().enabled = false;
-            RectTransform cre;
-            cre = goalscroll.GetComponent<RectTransform>();
-            cre.sizeDelta = new Vector2(cre.sizeDelta.x, cre.sizeDelta.y + update.sizeofgoal.y);
-            update.goalscroll.GetComponent<RectTransform>().sizeDelta = cre.sizeDelta;
-            update.goalscroll.viewport.sizeDelta = cre.sizeDelta;
-            update.goalscroll.content.sizeDelta = new Vector2(update.sizeofgoal.x, update.sizeofgoal.y * myreceivedata.goals.Count);
-
-            update.goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight += update.sizeofgoal.y;
-            update.goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta = new Vector2(update.goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta.x, update.goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight);
-            update.parentscroll.content.sizeDelta = new Vector2(update.parentscroll.content.sizeDelta.x, update.parentscroll.content.sizeDelta.y + update.sizeofgoal.y);
-            
-            /* RectTransform cre;
-             cre = update.goalscroll.GetComponent<RectTransform>();
-             cre.sizeDelta = new Vector2(cre.sizeDelta.x, cre.sizeDelta.y + update.sizeofgoal.y);
-             update.goalscroll.GetComponent<RectTransform>().sizeDelta = cre.sizeDelta;
-             update.goalscroll.viewport.sizeDelta = cre.sizeDelta; //new Vector2(sizeofgoal.x, sizeofgoal.y * countofgoals);
-             update.goalscroll.content.sizeDelta = new Vector2(sizeofgoal.x, sizeofgoal.y * myreceivedata.goals.Count);
-
-
-             update.goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight += update.sizeofgoal.y; //+ myreceivedata.goals.Count;
-             update.goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta = new Vector2(update.goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta.x, update.goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight);
-             update.parentscroll.content.sizeDelta = new Vector2(update.parentscroll.content.sizeDelta.x, update.parentscroll.content.sizeDelta.y + update.sizeofgoal.y);
-            */
-            update.goalscroll.content.GetComponent<VerticalLayoutGroup>().enabled = true;
-
-
-
-            update.parentscroll.content.GetComponent<VerticalLayoutGroup>().enabled = false;
-            update.parentscroll.content.GetComponent<VerticalLayoutGroup>().enabled = true;
         }
-       /* RectTransform cre;
-        cre = update.goalscroll.GetComponent<RectTransform>();
-        cre.sizeDelta = new Vector2(cre.sizeDelta.x, cre.sizeDelta.y + update.sizeofgoal.y);
-        update.goalscroll.GetComponent<RectTransform>().sizeDelta = new Vector2(update.sizeofgoal.x, update.sizeofgoal.y * myreceivedata.goals.Count); 
-        update.goalscroll.content.sizeDelta = new Vector2(update.sizeofgoal.x, update.sizeofgoal.y * myreceivedata.goals.Count);
-        update.goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight += update.sizeofgoal.y * myreceivedata.goals.Count;
-        update.parentscroll.content.sizeDelta = new Vector2(update.parentscroll.content.sizeDelta.x, update.parentscroll.content.sizeDelta.y + update.sizeofgoal.y);
-
-*/
+        ExpandOnClick.ResizeEditableGoals(update.goaltranform, update.goalscroll, update.gaolspawn,
+            myreceivedata.goals?.Count ?? 0);
 
        
         /*   RectTransform cree;
@@ -901,7 +832,6 @@ string[] textSplit ;
                 }
                 if (myreceivedata.links[i].title == "Flight")
                 {
-                    update.links[8].isOn = true;
                     links[8].interactable = true;
                     Flight = myreceivedata.links[i].url;
                     update.linksurl[8].text = Flight;
@@ -909,7 +839,6 @@ string[] textSplit ;
                 
                 if (myreceivedata.links[i].title == "Car Rental")
                 {
-                    update.links[9].isOn = true;
                     links[9].interactable = true;
                     CarRental = myreceivedata.links[i].url;
                     update.linksurl[9].text = CarRental;
@@ -1057,7 +986,7 @@ for (int i = 0; i < update.linksprites.Length; i++)
         update.goalgetter = myreceivedata.goals.Count;
         update.linkgetter = myreceivedata.links.Count;
         update.id = myreceivedata._id;
-        EventPacketPanel.Attach(update.parentscroll, EventPacketPanel.Mode.Edit, update.links, update.id);
+        EventPacketPanel.Attach(update.parentscroll, EventPacketPanel.Mode.Edit, update.links, update.id, update.saveLoader);
 
         update.racerno.text = myreceivedata.race;
 

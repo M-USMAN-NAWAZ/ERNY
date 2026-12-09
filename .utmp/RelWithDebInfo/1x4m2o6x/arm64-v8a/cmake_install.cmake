@@ -44,7 +44,6 @@ endif()
 
 if(NOT CMAKE_INSTALL_LOCAL_ONLY)
   # Include the install script for each subdirectory.
-  include("D:/Projects/ERNY/ERNY/.utmp/RelWithDebInfo/1x4m2o6x/arm64-v8a/GameActivity/cmake_install.cmake")
   include("D:/Projects/ERNY/ERNY/.utmp/RelWithDebInfo/1x4m2o6x/arm64-v8a/FramePacing/cmake_install.cmake")
 
 endif()

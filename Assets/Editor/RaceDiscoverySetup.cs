@@ -44,7 +44,7 @@ public static class RaceDiscoverySetup
         if (owner.panels[0].GetComponentInChildren<RaceDiscoveryController>(true) != null)
         { File.WriteAllText("Library/RaceDiscoverySetup.result", "Already installed"); return; }
         bool wasDirty = scene.isDirty;
-        var body = AssetDatabase.LoadAssetAtPath<Font>("Assets/Roboto_Condensed/static/RobotoCondensed-Regular.ttf") ?? owner.name.font;
+        var body = AssetDatabase.LoadAssetAtPath<Font>("Assets/Fonts/Roboto-Regular.ttf") ?? owner.name.font;
         var title = owner.panels[0].GetComponentsInChildren<Text>(true).First(t => t.text.Trim() == "Add a race");
         var border = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/UI/NewErny_UI/EventCreate/Asset 468@4x.png");
         var miles = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/UI/NewErny_UI/EventCreate/Asset 501@4x.png");
@@ -72,6 +72,27 @@ public static class RaceDiscoverySetup
             return;
         }
         Debug.Log(InstallRacePage(scene));
+    }
+
+    [MenuItem("Tools/Erny/Add Discover Date Calendars")]
+    public static void InstallDateFilters()
+    {
+        var scene = SceneManager.GetSceneByPath(MainScene);
+        if (!scene.isLoaded || EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.LogWarning("Open 4. MainScreens and exit Play Mode first.");
+            return;
+        }
+        var controller = scene.GetRootGameObjects()
+            .SelectMany(go => go.GetComponentsInChildren<RaceDiscoveryController>(true)).FirstOrDefault();
+        if (controller == null) return;
+        bool wasDirty = scene.isDirty;
+        if (controller.CreateEditableDateFilters())
+        {
+            EditorSceneManager.MarkSceneDirty(scene);
+            if (!wasDirty) EditorSceneManager.SaveScene(scene);
+        }
+        Selection.activeGameObject = controller.transform.Find("Filters Panel/Date Calendar")?.gameObject;
     }
 
     [MenuItem("Tools/Erny/Match Discover Dropdowns to Event Forms")]

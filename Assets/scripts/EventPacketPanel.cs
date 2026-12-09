@@ -41,10 +41,14 @@ public sealed class EventPacketPanel : MonoBehaviour
     private static Sprite circle;
     private Font font;
     private string eventId;
-    private int selected = -1, revision;
+    private int selected = -1, deleteSlot = -1, revision;
     private bool loadNeeded, busy, controlsBound;
+    private GameObject uploadLoaderTemplate, uploadLoader;
+    private RectTransform deleteMask;
+    private float hideDeleteAt;
 
-    internal static EventPacketPanel Attach(ScrollRect scroll, Mode view, Selectable[] sourceIcons, string id = null)
+    internal static EventPacketPanel Attach(ScrollRect scroll, Mode view, Selectable[] sourceIcons, string id = null,
+        GameObject saveLoader = null)
     {
         if (scroll == null || scroll.content == null) return null;
         var existing = FindPanel(scroll);
@@ -55,6 +59,7 @@ public sealed class EventPacketPanel : MonoBehaviour
         }
         var panel = existing != null ? existing : CreateEditable(scroll, view, sourceIcons, null);
         if (panel == null) return null;
+        panel.uploadLoaderTemplate = saveLoader;
         panel.BindControls();
         panel.Bind(id);
         return panel;
@@ -252,12 +257,45 @@ public sealed class EventPacketPanel : MonoBehaviour
         element.offsetMin = element.offsetMax = Vector2.zero;
     }
 
+    internal void Collapse()
+    {
+        if (packetBody != null && packetBody.gameObject.activeInHierarchy)
+            SetExpanded(false);
+    }
+
+    private void ToggleFromHeader()
+    {
+        if (packetBody.gameObject.activeSelf)
+        {
+            SetExpanded(false);
+            return;
+        }
+
+        var content = transform.parent;
+        if (mode == Mode.Create)
+            content.GetComponentInChildren<collabbutton>()?.buttonno(-1);
+        else if (mode == Mode.Edit)
+            content.GetComponentInChildren<updatecollabbutton>()?.buttonno(-1);
+        else
+            content.GetComponentInChildren<evntcollabbbutton>()?.buttonno(-1);
+
+        SetExpanded(true);
+    }
+
     private void SetExpanded(bool expanded)
     {
+        if (!expanded) HideDeleteButton();
         packetBody.gameObject.SetActive(expanded);
         var root = (RectTransform)transform;
-        float height = expanded ? expandedHeight : headerHeight;
+        float height = headerHeight;
+        if (expanded)
+        {
+            height = expandedHeight;
+            if (!string.IsNullOrEmpty(status.text))
+                height += 82f;
+        }
         float change = height - root.rect.height;
+        if (Mathf.Approximately(change, 0f)) return;
         root.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
         root.anchoredPosition -= Vector2.up * (change * (1 - root.pivot.y));
         if (root.TryGetComponent<LayoutElement>(out var layout)) layout.preferredHeight = height;
@@ -314,9 +352,17 @@ public sealed class EventPacketPanel : MonoBehaviour
 
         if (packetBody.Find("Packet Icon Grid") is RectTransform grid)
         {
-            float statusTop = packetBody.rect.yMax - grid.localPosition.y - grid.rect.yMin + 15;
-            PlaceFromTop(status.rectTransform, .05f, .95f, statusTop, 70);
-            expandedHeight = headerHeight + statusTop + 85;
+            float gridBottom = packetBody.rect.yMax - grid.localPosition.y - grid.rect.yMin;
+            if (mode == Mode.Card)
+            {
+                PlaceFromTop(status.rectTransform, .05f, .95f, gridBottom + 15f, 70);
+                expandedHeight = headerHeight + gridBottom + 64f;
+            }
+            else
+            {
+                PlaceFromTop(status.rectTransform, .05f, .95f, gridBottom + 12f, 70);
+                expandedHeight = headerHeight + gridBottom + 24f;
+            }
         }
     }
 
@@ -346,7 +392,9 @@ public sealed class EventPacketPanel : MonoBehaviour
         if (eventId != id)
         {
             revision++;
+            HideDeleteButton();
             StopAllCoroutines();
+            HideUploadLoader();
             busy = false;
             documents.Clear();
             selected = -1;
@@ -367,11 +415,15 @@ public sealed class EventPacketPanel : MonoBehaviour
     private void OnDisable()
     {
         revision++;
+        HideDeleteButton();
+        HideUploadLoader();
         busy = false;
     }
 
     private void Update()
     {
+        if (deleteSlot >= 0 && (Time.unscaledTime >= hideDeleteAt || !CanDelete(deleteSlot)))
+            HideDeleteButton();
         if (mode == Mode.Create || !loadNeeded || busy || string.IsNullOrEmpty(eventId)) return;
         loadNeeded = false;
         Run("GET", null, null, null);
@@ -387,8 +439,9 @@ public sealed class EventPacketPanel : MonoBehaviour
         var header = Rect("Packet header", transform, 0, .89f, 1, 1);
         header.gameObject.AddComponent<Image>().color = new Color32(247, 197, 88, 255);
         Label(header, "PACKET", size, 0, 0, 1, 1);
-        Label(transform, mode == Mode.Card ? "Tap a filled slot to open a document." : "Tap an icon to add a race document.",
-            size * 2 / 3, .04f, .80f, .96f, .88f);
+        var hint = Label(transform, mode == Mode.Card ? "Tap to open. Hold to delete." : "Tap to open or add. Hold to delete.",
+            mode == Mode.Card ? size * 2 / 3 : 60, .04f, .80f, .96f, .88f);
+        if (mode != Mode.Card) hint.resizeTextForBestFit = false;
 
         for (int i = 0; i < slots.Length; i++)
         {
@@ -438,26 +491,46 @@ public sealed class EventPacketPanel : MonoBehaviour
         KeepOnlyPacketIcons();
         if (HasLinksLayout)
         {
-            packetHeader.onClick.AddListener(() => SetExpanded(!packetBody.gameObject.activeSelf));
+            packetHeader.onClick.AddListener(ToggleFromHeader);
             SetExpanded(false);
         }
         for (int i = 0; i < slots.Length; i++)
         {
             int slot = i;
             slots[i].onClick.AddListener(() => Select(slot));
+            slots[i].gameObject.AddComponent<EventPacketSlotHold>().Bind(
+                () => slots[slot].IsInteractable() && CanDelete(slot),
+                () => ShowDeleteButton(slot));
         }
     }
 
     private void Select(int slot)
     {
         if (busy) return;
+        HideDeleteButton();
+        string field = Fields[slot];
+        if (draft.TryGetValue(field, out var localPath))
+        {
+            EventPacketPreview.OpenLocal(localPath, font != null ? font : status.font);
+            return;
+        }
+        if (documents.TryGetValue(field, out var document))
+        {
+            if (Uri.TryCreate(document.url, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
+                EventPacketPreview.Open(url, font != null ? font : status.font);
+            else
+            {
+                status.text = "Couldn't open this document.";
+                Refresh();
+            }
+            return;
+        }
+        if (mode == Mode.Card) return;
         selected = slot;
         status.text = "";
         Refresh();
-        if (mode == Mode.Card) OpenSelected();
-        else if (mode == Mode.Edit && !documents.ContainsKey(Fields[slot]) &&
-            Retry.TryGetValue(RetryKey, out var queued) && queued.TryGetValue(Fields[slot], out var pending))
-            Run("POST", Fields[slot], pending, null);
+        if (mode == Mode.Edit && Retry.TryGetValue(RetryKey, out var queued) && queued.TryGetValue(field, out var pending))
+            Run("POST", field, pending, null);
         else Pick();
     }
 
@@ -467,6 +540,7 @@ public sealed class EventPacketPanel : MonoBehaviour
         if (ApiRequestGenerator.guestlogin != 0 || string.IsNullOrEmpty(apigetter.jwt))
         {
             status.text = "Sign in on staging to add race documents.";
+            Refresh();
             return;
         }
         int stamp = revision;
@@ -495,16 +569,73 @@ public sealed class EventPacketPanel : MonoBehaviour
                 if (!Retry.TryGetValue(RetryKey, out var queued)) Retry[RetryKey] = queued = new Dictionary<string, string>();
                 if (queued.TryGetValue(field, out var prior) && prior != path) EventPacketPicker.Release(prior);
                 queued[field] = path;
-                Run(documents.ContainsKey(field) ? "PATCH" : "POST", field, path, null);
+                Run("POST", field, path, null);
             }
         });
     }
 
-    private void OpenSelected()
+    private bool CanDelete(int slot)
     {
-        if (selected >= 0 && documents.TryGetValue(Fields[selected], out var doc) &&
-            Uri.TryCreate(doc.url, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
-            EventPacketPreview.Open(url, font != null ? font : status.font);
+        if (busy || !isActiveAndEnabled || slot < 0 || slot >= slots.Length) return false;
+        string field = Fields[slot];
+        return draft.ContainsKey(field) ||
+            (documents.ContainsKey(field) && ApiRequestGenerator.guestlogin == 0 && !string.IsNullOrEmpty(apigetter.jwt));
+    }
+
+    private void ShowDeleteButton(int slot)
+    {
+        if (!CanDelete(slot)) return;
+        var icon = slotArt[slot].rectTransform;
+        if (deleteMask == null)
+        {
+            var template = EventGalleryPicker.Instance?.DeleteButtonTemplate;
+            if (template == null) return;
+
+            deleteMask = Rect("Packet delete mask", icon, .01f, .01f, .99f, .99f);
+            var maskImage = deleteMask.gameObject.AddComponent<Image>();
+            maskImage.sprite = CreateIconBackground();
+            maskImage.preserveAspect = true;
+            maskImage.alphaHitTestMinimumThreshold = .5f;
+            deleteMask.gameObject.AddComponent<Mask>().showMaskGraphic = false;
+
+            var deleteButton = Instantiate(template, deleteMask, false);
+            deleteButton.name = "Delete Packet Document";
+            // Overscan the taller trash sprite so it fills the entire circle.
+            Stretch((RectTransform)deleteButton.transform, -.085f, -.085f, 1.085f, 1.085f);
+            deleteButton.onClick.AddListener(DeleteSelectedDocument);
+        }
+
+        deleteMask.SetParent(icon, false);
+        deleteMask.SetAsLastSibling();
+        deleteSlot = slot;
+        hideDeleteAt = Time.unscaledTime + GalleryThumbnailItem.DeleteRevealSeconds;
+        deleteMask.gameObject.SetActive(true);
+    }
+
+    private void HideDeleteButton()
+    {
+        deleteSlot = -1;
+        if (deleteMask != null) deleteMask.gameObject.SetActive(false);
+    }
+
+    private void DeleteSelectedDocument()
+    {
+        int slot = deleteSlot;
+        HideDeleteButton();
+        if (!CanDelete(slot)) return;
+        string field = Fields[slot];
+        if (draft.TryGetValue(field, out var path))
+        {
+            draft.Remove(field);
+            EventPacketPicker.Release(path);
+            status.text = "";
+            Refresh();
+        }
+        else
+        {
+            selected = slot;
+            Run("DELETE", field, null, null);
+        }
     }
 
     private void Run(string method, string field, string path, string name)
@@ -513,9 +644,9 @@ public sealed class EventPacketPanel : MonoBehaviour
         busy = true;
         int stamp = revision;
         string key = RetryKey;
-        status.text = "";
+        status.text = method == "DELETE" ? "Deleting document..." : "";
         Refresh();
-        StartCoroutine(EventPacketApi.Request(method, eventId, field, path, name, (list, error) =>
+        StartCoroutine(RequestDocument(method, eventId, field, path, name, (list, error) =>
         {
             if (stamp != revision) return;
             busy = false;
@@ -527,11 +658,57 @@ public sealed class EventPacketPanel : MonoBehaviour
                     if (item != null && !string.IsNullOrEmpty(item.field)) documents[item.field] = item;
                 if (field != null && path != null) Forget(key, field);
             }
+            if (method == "DELETE" && error == null)
+            {
+                documents.Remove(field);
+                Forget(key, field);
+            }
             status.text = error ?? (Retry.ContainsKey(key) ? (mode == Mode.Card
                 ? "Some files are waiting to upload. Open Edit Event to retry."
                 : "Some files are waiting to upload. Tap the slot to retry.") : "");
             Refresh();
         }));
+    }
+
+    private IEnumerator RequestDocument(string method, string id, string field, string path, string name,
+        Action<List<EventPacketApi.Document>, string> complete)
+    {
+        int stamp = revision;
+        if (path != null && ShowUploadLoader(field)) yield return null;
+        yield return EventPacketApi.Request(method, id, field, path, name, (list, error) =>
+        {
+            if (path != null && stamp == revision) HideUploadLoader();
+            complete(list, error);
+        });
+    }
+
+    private bool ShowUploadLoader(string field)
+    {
+        int slot = Array.IndexOf(Fields, field);
+        if (slot < 0 || uploadLoaderTemplate == null || !isActiveAndEnabled) return false;
+        var parent = slotArt[slot].rectTransform;
+        if (uploadLoader == null)
+        {
+            uploadLoader = Instantiate(uploadLoaderTemplate, parent, false);
+            uploadLoader.name = "Document Upload Loader";
+            uploadLoader.layer = parent.gameObject.layer;
+            foreach (var graphic in uploadLoader.GetComponentsInChildren<Graphic>(true))
+                graphic.raycastTarget = false;
+        }
+        var rect = (RectTransform)uploadLoader.transform;
+        rect.SetParent(parent, false);
+        rect.SetAsLastSibling();
+        rect.localScale = Vector3.one;
+        rect.anchorMin = Vector2.one * .1f;
+        rect.anchorMax = Vector2.one * .9f;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
+        uploadLoader.SetActive(true);
+        return true;
+    }
+
+    private void HideUploadLoader()
+    {
+        if (uploadLoader != null) uploadLoader.SetActive(false);
     }
 
     private static void Forget(string key, string field)
@@ -548,20 +725,24 @@ public sealed class EventPacketPanel : MonoBehaviour
         string key = apigetter.id + "/" + id;
         var queued = new Dictionary<string, string>(draft);
         Retry[key] = queued;
+        busy = true;
+        Refresh();
         draft.Clear();
         foreach (var item in queued.ToArray())
         {
-            yield return EventPacketApi.Request("POST", id, item.Key, item.Value, null, (documents, error) =>
+            yield return RequestDocument("POST", id, item.Key, item.Value, null, (documents, error) =>
             {
                 if (error == null) Forget(key, item.Key);
                 else Debug.LogWarning("Race event saved; a Packet upload needs retry in Edit Event: " + error);
             });
         }
+        busy = false;
         Refresh();
     }
 
     internal void ClearDraft()
     {
+        HideDeleteButton();
         foreach (var path in draft.Values) EventPacketPicker.Release(path);
         draft.Clear();
         selected = -1;
@@ -576,6 +757,8 @@ public sealed class EventPacketPanel : MonoBehaviour
 
     private void Refresh()
     {
+        if (HasLinksLayout && packetBody.gameObject.activeSelf)
+            SetExpanded(true);
         for (int i = 0; i < slots.Length; i++)
         {
             bool filled = documents.ContainsKey(Fields[i]) || draft.ContainsKey(Fields[i]);

@@ -1,0 +1,16 @@
+fileFormatVersion: 2
+guid: c11d84fe0915486d8bb8a9cb79d1e7ce
+PluginImporter:
+  serializedVersion: 2
+  platformData:
+  - first:
+      Any:
+    second:
+      enabled: 0
+      settings: {}
+  - first:
+      iPhone: iOS
+    second:
+      enabled: 1
+      settings:
+        CompileFlags: -fobjc-arc

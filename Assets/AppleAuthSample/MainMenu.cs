@@ -15,6 +15,8 @@ namespace AppleAuthSample
         public static MainMenu instance;
 
         private const string AppleUserIdKey = "AppleUserId";
+        private const string AppleIdentityTokenKey = "ErnyAppleIdentityToken";
+        private const string AppleLoginBackendKey = "ErnyAppleLoginBackend";
         
         public IAppleAuthManager _appleAuthManager;
 
@@ -41,10 +43,8 @@ namespace AppleAuthSample
                 // Creates a default JSON deserializer, to transform JSON Native responses to C# instances
                 var deserializer = new PayloadDeserializer();
                 // Creates an Apple Authentication manager with the deserializer
-                this._appleAuthManager = new AppleAuthManager(deserializer);    
+                this._appleAuthManager ??= new AppleAuthManager(deserializer);
             }
-
-            this.InitializeLoginMenu();
         }
 
         private void Update()
@@ -62,8 +62,8 @@ namespace AppleAuthSample
         public void SignInWithAppleButtonPressed()
         {
             IfChechInitialize();
-            //this.SetupLoginMenuForAppleSignIn();//// view 
-            this.SignInWithApple();
+            if (_appleAuthManager != null)
+                this.SignInWithApple();
 
         }
 
@@ -215,21 +215,17 @@ namespace AppleAuthSample
                 loginArgs,
                 credential =>
                 {
-                    // If a sign in with apple succeeds, we should have obtained the credential with the user id, name, and email, save it
-                    PlayerPrefs.SetString(AppleUserIdKey, credential.User);
-                    Debug.LogWarning("Login Sucessful");
-                    this.SetupGameMenu(credential.User, credential);
-                    this.GameMenu.SetVisible(visible: true);
-                    Debug.Log("IdToken is: " + this.GameMenu.AppleIdTokenData);
-                    userEmail = GameMenu.userEmail;
+                    if (credential is not IAppleIDCredential appleCredential ||
+                        appleCredential.IdentityToken == null || appleCredential.IdentityToken.Length == 0)
+                    {
+                        ApiRequestGenerator.ShowLoginError("Couldn't get your Apple sign-in information. Please try again.");
+                        return;
+                    }
 
-
-                    AppleIdTokenData = GameMenu.AppleIdTokenData;
-                    ApiRequestGenerator.LoginWithApple(GameMenu.AppleIdTokenData);
-
-                    ApiRequestGenerator.loading.SetActive(true);
-
-                    PlayerPrefs.SetString(AppleUserIdKey, GameMenu.AppleIdTokenData);
+                    PlayerPrefs.SetString(AppleUserIdKey, appleCredential.User);
+                    userEmail = appleCredential.Email;
+                    AppleIdTokenData = Encoding.UTF8.GetString(appleCredential.IdentityToken);
+                    ApiRequestGenerator.LoginWithApple(AppleIdTokenData);
                 },
                 error =>
                 {
@@ -242,12 +238,21 @@ namespace AppleAuthSample
 
         public void GetAppleIdTokenOnly()
         {
-            string _idToken = PlayerPrefs.GetString(AppleUserIdKey);
+            AppleIdTokenData = PlayerPrefs.GetString(AppleIdentityTokenKey);
+            if (string.IsNullOrWhiteSpace(AppleIdTokenData) ||
+                PlayerPrefs.GetString(AppleLoginBackendKey) != ApiRequestGenerator.baseurl)
+            {
+                ApiRequestGenerator.ShowLoginError("Please sign in with Apple again to continue.");
+                return;
+            }
 
-            AppleIdTokenData = _idToken;
-            ApiRequestGenerator.LoginWithApple(_idToken);
+            ApiRequestGenerator.LoginWithApple(AppleIdTokenData);
+        }
 
-            Debug.Log("The Id token is: " + _idToken);
+        internal void RememberAppleLogin(string idToken)
+        {
+            PlayerPrefs.SetString(AppleIdentityTokenKey, idToken);
+            PlayerPrefs.SetString(AppleLoginBackendKey, ApiRequestGenerator.baseurl);
         }
 
 
@@ -259,6 +264,8 @@ namespace AppleAuthSample
             {
                 PlayerPrefs.DeleteKey(AppleUserIdKey);
             }
+            PlayerPrefs.DeleteKey(AppleIdentityTokenKey);
+            PlayerPrefs.DeleteKey(AppleLoginBackendKey);
 
             // 2. Reset UI back to login
             this.SetupLoginMenuForSignInWithApple();

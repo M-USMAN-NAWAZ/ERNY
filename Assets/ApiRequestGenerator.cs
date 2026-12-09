@@ -64,8 +64,43 @@ public class ApiRequestGenerator : MonoBehaviour
     public LoginWithGoogle loginWithGoogle;
     public MainMenu MainMenu;
 
-    [Header("Apple Id")]
-    private string apiUrl = "https://api-stage.blingar.cloud/v1/user/apple-login";
+    private const int LoginTimeoutSeconds = 15;
+
+    private static T ReadLoginResponse<T>(UnityWebRequest request, string operation) where T : class
+    {
+        if (request.result != UnityWebRequest.Result.Success)
+        {
+            Debug.LogWarning($"{operation} failed: {request.result} (HTTP {request.responseCode}).");
+            return null;
+        }
+
+        try
+        {
+            return JsonConvert.DeserializeObject<T>(request.downloadHandler.text);
+        }
+        catch (JsonException)
+        {
+            Debug.LogWarning($"{operation} returned an invalid response.");
+            return null;
+        }
+    }
+
+    private void HideLoginLoader()
+    {
+        loading.SetActive(false);
+        newloader = GameObject.FindGameObjectWithTag("loader");
+        if (newloader != null && newloader.TryGetComponent<dontdestroy>(out var persistentLoader) &&
+            persistentLoader.loader != null)
+            persistentLoader.loader.SetActive(false);
+    }
+
+    internal void ShowLoginError(string message)
+    {
+        HideLoginLoader();
+        popup.SetActive(true);
+        pops.instance.header.text = "Oops!";
+        pops.instance.description.text = message;
+    }
 
     public void opennurl(string url)
     {
@@ -302,7 +337,7 @@ public class ApiRequestGenerator : MonoBehaviour
                 apigetter.city = myDeserializedClass.metadata.user.city;
                 apigetter.lastname = myDeserializedClass.metadata.user.lastName;
                 apigetter.profile = myDeserializedClass.metadata.user.profile;
-                apigetter.email = myDeserializedClass.metadata.user.email;
+                apigetter.email = myDeserializedClass.metadata.user.email ?? "";
                 PlayerPrefs.SetString("email", apigetter.email);
                 apigetter.postalcode = myDeserializedClass.metadata.user.postalCode;
 
@@ -358,11 +393,19 @@ public class ApiRequestGenerator : MonoBehaviour
 
     IEnumerator PostAppleLogin(string idToken)
     {
+        if (string.IsNullOrWhiteSpace(idToken) || string.IsNullOrWhiteSpace(baseurl))
+        {
+            ShowLoginError("Couldn't sign in with Apple. Please try Sign in with Apple again.");
+            yield break;
+        }
+
+        loading.SetActive(true);
         // Create the request body as JSON
         string jsonBody = JsonUtility.ToJson(new IdTokenRequest { idToken = idToken });
 
         // Set up the request
-        UnityWebRequest request = new UnityWebRequest(apiUrl, "POST");
+        using var request = new UnityWebRequest(baseurl + "/v1/user/apple-login", "POST");
+        request.timeout = LoginTimeoutSeconds;
         byte[] bodyRaw = System.Text.Encoding.UTF8.GetBytes(jsonBody);
         request.uploadHandler = new UploadHandlerRaw(bodyRaw);
         request.downloadHandler = new DownloadHandlerBuffer();
@@ -371,16 +414,18 @@ public class ApiRequestGenerator : MonoBehaviour
         // Send the request
         yield return request.SendWebRequest();
 
-        Root myDeserializedClass = Newtonsoft.Json.JsonConvert.DeserializeObject<Root>(request.downloadHandler.text);
-
-
-        if (myDeserializedClass.success)
+        Root myDeserializedClass = ReadLoginResponse<Root>(request, "Apple sign-in");
+        if (myDeserializedClass?.success == true &&
+            !string.IsNullOrWhiteSpace(myDeserializedClass.metadata?.user?._id) &&
+            !string.IsNullOrWhiteSpace(myDeserializedClass.response?.jwt))
         {
             SaveSubscriptionFromApi(request.downloadHandler.text);
             appleSignedin = 1;
             PlayerPrefs.SetInt("apple", appleSignedin);
 
-            PlayerPrefs.SetString("userEmailApple", MainMenu.userEmail);
+            PlayerPrefs.SetString("userEmailApple", myDeserializedClass.metadata.user.email ?? "");
+            if (MainMenu != null)
+                MainMenu.RememberAppleLogin(idToken);
             PlayerPrefs.Save();
 
             for (int i = 0; i < Drp_Country.options.Count; i++)
@@ -428,7 +473,11 @@ public class ApiRequestGenerator : MonoBehaviour
                 apigetter.createdtime = myDeserializedClass.metadata.user.createdAt;
                 SceneManager.LoadScene("4. MainScreens");
                 //SceneManager.LoadScene("5.guestlogin");
-            
+
+        }
+        else
+        {
+            ShowLoginError("Couldn't sign in with Apple. Please try Sign in with Apple again.");
         }
     }
 
@@ -676,7 +725,7 @@ public class ApiRequestGenerator : MonoBehaviour
 
     public void verificationemail()
     {
-        loading.SetActive(false);
+        HideLoginLoader();
         popupnew.SetActive(true);
         rwesendpopup.instance.header.text = "Almost there!";
         rwesendpopup.instance.description.text = "A verification email has been sent to you. Please verify your address to finish registration.";
@@ -847,22 +896,33 @@ public class ApiRequestGenerator : MonoBehaviour
 
     IEnumerator SignIN_Upload(string url, string bodyJsonString)
     {
-       
+        if (string.IsNullOrWhiteSpace(baseurl))
+        {
+            ShowLoginError("Couldn't reach ERNY. Please reopen the app and try again.");
+            yield break;
+        }
+
             loading.SetActive(true);
-            var request = new UnityWebRequest(url, "POST");
+            using var request = new UnityWebRequest(url, "POST");
+            request.timeout = LoginTimeoutSeconds;
             byte[] bodyRaw = Encoding.UTF8.GetBytes(bodyJsonString);
-            Debug.Log("value: " + bodyJsonString);
             request.uploadHandler = (UploadHandler)new UploadHandlerRaw(bodyRaw);
             request.downloadHandler = (DownloadHandler)new DownloadHandlerBuffer();
             request.SetRequestHeader("Content-Type", "application/json");
             yield return request.SendWebRequest();
-            Debug.Log("Status Code: " + request.responseCode);
-            Debug.Log(request.downloadHandler.text);
-            Root myDeserializedClass = Newtonsoft.Json.JsonConvert.DeserializeObject<Root>(request.downloadHandler.text);
+            Root myDeserializedClass = ReadLoginResponse<Root>(request, "Email sign-in");
 
 
-        if (myDeserializedClass.success)
+        if (myDeserializedClass?.success == true)
         {
+            if (string.IsNullOrWhiteSpace(myDeserializedClass.metadata?.user?._id) ||
+                (myDeserializedClass.metadata.user.isEmailVerified &&
+                 string.IsNullOrWhiteSpace(myDeserializedClass.response?.jwt)))
+            {
+                ShowLoginError("Couldn't load your account. Please try signing in again.");
+                yield break;
+            }
+
             SaveSubscriptionFromApi(request.downloadHandler.text);
 
             for(int i=0;i<Drp_Country.options.Count;i++)
@@ -920,21 +980,11 @@ public class ApiRequestGenerator : MonoBehaviour
         }
         else
         {
-            popup.SetActive(true);
-            pops.instance.header.text = "Oops!";
-            pops.instance.description.text = "It appears that you have entered an incorrect email address or password.";
-            loading.SetActive(false);
+            ShowLoginError(request.responseCode == 401 || myDeserializedClass?.success == false
+                ? "The email address or password is incorrect."
+                : "Couldn't sign in. Check your connection and try again.");
             signin.SetActive(true);
         }
-        
-    /*else
-            {
-            popup.SetActive(true);
-            pops.instance.header.text = "No Wifi";
-            pops.instance.description.text = "Check your wifi connection.";
-            loading.SetActive(false);
-
-        }*/
     }
     public void oldversion()
     {
@@ -1068,7 +1118,7 @@ public class ApiRequestGenerator : MonoBehaviour
 
     public void OneTimePopup()
     {
-        loading.SetActive(false);
+        HideLoginLoader();
         oneTimePopup.SetActive(true);   
         PlayerPrefs.SetInt("OnetimePopup", 1);
        
@@ -1082,31 +1132,29 @@ public class ApiRequestGenerator : MonoBehaviour
     
     IEnumerator versionget(string url)
     {
+        if (string.IsNullOrWhiteSpace(baseurl))
+        {
+            ShowLoginError("Couldn't reach ERNY. Please reopen the app and try again.");
+            yield break;
+        }
 
         loading.SetActive(true);
-        var request = new UnityWebRequest(url, "GET");
-     //   request.SetRequestHeader("Authorization", "Bearer " + apigetter.jwt);
-        //  byte[] bodyRaw = Encoding.UTF8.GetBytes(bodyJsonString);
-        //  Debug.Log("value: " + bodyJsonString);
-        //        request.uploadHandler = (UploadHandler)new UploadHandlerRaw(bodyRaw);
-        request.downloadHandler = (DownloadHandler)new DownloadHandlerBuffer();
-
-        request.SetRequestHeader("Content-Type", "application/json");
+        using var request = new UnityWebRequest(url, "GET");
+        request.timeout = LoginTimeoutSeconds;
+        request.downloadHandler = new DownloadHandlerBuffer();
         yield return request.SendWebRequest();
-        Debug.Log("Status Code: " + request.responseCode);
-        Debug.Log(request.downloadHandler.text);
-        Debug.Log("get data" + request.downloadHandler.text);
-        version myDeserializedClass = Newtonsoft.Json.JsonConvert.DeserializeObject<version>(request.downloadHandler.text);
-        Debug.Log("version: " + request.downloadHandler.text);
+        version myDeserializedClass = ReadLoginResponse<version>(request, "Version check");
 
 
         if (myDeserializedClass != null && myDeserializedClass.success &&
-            myDeserializedClass.response != null && myDeserializedClass.response.Count > 0)
+            myDeserializedClass.response != null && myDeserializedClass.response.Count > 0 &&
+            myDeserializedClass.response[0] != null)
         {
 
             if (versioncheck == myDeserializedClass.response[0].versions || myDeserializedClass.response[0].test)
             {
-                if (apigetter.allofdata != "" && googlesignedin==0 && appleSignedin == 0)
+                if (apigetter.allofdata != "" && googlesignedin == 0 && appleSignedin == 0 &&
+                    !string.IsNullOrWhiteSpace(apigetter.email) && !string.IsNullOrEmpty(apigetter.password))
                 {
                     if(PlayerPrefs.GetInt("OnetimePopup", 0) == 0)
                     {
@@ -1139,7 +1187,7 @@ public class ApiRequestGenerator : MonoBehaviour
                         else
                         {
                             Debug.LogWarning("Auto Google login skipped because LoginWithGoogle reference is missing.");
-                            loading.SetActive(false);
+                            HideLoginLoader();
                         }
                     }
 
@@ -1159,7 +1207,7 @@ public class ApiRequestGenerator : MonoBehaviour
                         else
                         {
                             Debug.LogWarning("Auto Apple login skipped because MainMenu reference is missing.");
-                            loading.SetActive(false);
+                            HideLoginLoader();
                         }
                     }
 
@@ -1170,17 +1218,7 @@ public class ApiRequestGenerator : MonoBehaviour
                     {
                         anim.Play("baloonss");
                     }
-                    loading.SetActive(false);
-
-                    newloader = GameObject.FindGameObjectWithTag("loader");
-
-
-
-                    if (newloader != null)
-                    {
-                        newloader.GetComponent<dontdestroy>().loader.SetActive(false);
-
-                    }
+                    HideLoginLoader();
 
                 }
 
@@ -1194,7 +1232,7 @@ public class ApiRequestGenerator : MonoBehaviour
                     versioncontrol.instance.description.text = "Please update app for the latest features, filters and Blingets";
                     versioncontrol.instance.popbox.SetActive(true);
                 }
-                loading.SetActive(false);
+                HideLoginLoader();
             }
 
 
@@ -1202,8 +1240,7 @@ public class ApiRequestGenerator : MonoBehaviour
         }
         else
         {
-            Debug.LogWarning("Version check response was null or empty.");
-            loading.SetActive(false);
+            ShowLoginError("Couldn't check for updates. Please check your connection and try signing in again.");
         }
     }
 

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="erny_race_date_yellow">#F7C75A</color>
+    <color name="erny_race_date_navy">#2B3559</color>
+
+    <style name="ErnyRaceDatePicker" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/erny_race_date_navy</item>
+        <item name="android:colorControlActivated">@color/erny_race_date_yellow</item>
+        <item name="android:textColorPrimaryInverse">@color/erny_race_date_navy</item>
+        <item name="android:textColorSecondaryInverse">@color/erny_race_date_navy</item>
+        <item name="android:datePickerStyle">@style/ErnyRaceDatePickerWidget</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="ErnyRaceDatePickerWidget" parent="@android:style/Widget.Material.Light.DatePicker">
+        <item name="android:headerBackground">@color/erny_race_date_yellow</item>
+    </style>
+</resources>

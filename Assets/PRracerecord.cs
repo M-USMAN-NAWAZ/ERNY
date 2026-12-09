@@ -197,13 +197,17 @@ public class PRracerecord : MonoBehaviour
            
 
 
+            var entry = test.response[i];
+            reacerecords.Add(entry);
+            string importUrl = entry.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url;
+            if (RunSignupRaceSearch.IsUnfinishedImport(importUrl, entry.time, entry.eventDate))
+                continue;
             check += 1;
 
 
             Debug.Log("replacev  "+ test.response[i].eventName);
-            mydata.Add(test.response[i]);
+            mydata.Add(entry);
 
-            reacerecords.Add(test.response[i]);
             Debug.Log("mydata[i].distance.istance is "+mydata.Count);
 
             if (test.response[i].distance.istance == "00.00.00")

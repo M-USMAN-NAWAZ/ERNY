@@ -127,7 +127,6 @@ public class eventgetter : MonoBehaviour
     public string eventdatetoshow;
     //recive data
     public Text name;
-    Vector2 singleitemsize;
 
     public static int currentscreen;
     public int updatescreen;
@@ -904,46 +903,8 @@ requestSendEmail();
 
     public void changeurl(int url)
     {
-        if (links[url].isOn)
-        {
-
-            for (int i = 0; i < linkobj.Length; i++)
-            {
-
-
-                if (i == url)
-                {
-                    linkobj[i].SetActive(true);
-
-                    if (linksurl[i].text != "")
-                    {
-                        linksprites[i].SetActive(true);
-                    }
-                    else
-                    {
-                        linksprites[i].SetActive(false);
-
-                    }
-                
-                
-                }
-                else
-                {
-                    if (linksurl[i].text != "")
-                    {
-                        linksprites[i].SetActive(true);
-                    }
-                    else
-                    {
-                        linksprites[i].SetActive(false);
-
-                    }
-                    links[i].isOn = false;
-                    linkobj[i].SetActive(false);
-                }
-            }
-
-        }
+        if ((uint)url >= links.Length || (uint)url >= linksurl.Length) return;
+        EventLinkInput.Open(this, links[url], linksurl[url], linksprites[url], linktitle[url]);
     }
     public void onedsitance()
     {
@@ -1870,6 +1831,7 @@ public static int checkappopened;
 
     public void screencurenter(int screen)
     {  
+        CloseRunSignupAddedPopup();
         RaceDiscoveryController.Instance?.Hide();
         Debug.Log("entered screencurenter");
         currentscreen = screen;
@@ -2263,12 +2225,13 @@ public static int checkappopened;
 
     private void Start()
     {
+        EventLinkInput.HideInlineFields(linksurl, links);
         
         //Debug.Log("I am able to go inside the eventgertter start");
         CalendarScreenController.EnsureCreated(this);
         Invoke("DeActiveAr", 5f);
         RaceDiscoveryController.EnsureCreated(this);
-        createPacket = EventPacketPanel.Attach(parentscroll, EventPacketPanel.Mode.Create, links);
+        createPacket = EventPacketPanel.Attach(parentscroll, EventPacketPanel.Mode.Create, links, saveLoader: Saveloader);
 
         index = PlayerPrefs.GetInt("EventCount", 0);
         //GetEvent();
@@ -2276,7 +2239,6 @@ public static int checkappopened;
         spawnmangr.objectSpawned = false;
         sizeofgoal = goalscroll.content.sizeDelta;
         sizeoflink = goalscroll.content.sizeDelta;
-        singleitemsize = eventsize.sizeDelta;
 
         orignalgaolsizedelata = sizeofgoal;
         originalparentscroll = parentscroll.content.sizeDelta;
@@ -2404,6 +2366,7 @@ public static int checkappopened;
 
     public void clearevent()
     {
+        EventLinkInput.ClearDraft(linksurl, linksprites);
         createPacket?.ClearDraft();
 
       /*  for(int i=1;i<goalscroll.content.childCount;i++)
@@ -2648,7 +2611,7 @@ public static int checkappopened;
 
         sizeofgoal = orignalgaolsizedelata ;
          parentscroll.content.sizeDelta = originalparentscroll ;
-        goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight = 200;
+        ExpandOnClick.ResizeEditableGoals(goaltranform, goalscroll, gaolspawn, goalscroll.content.childCount);
        
 
 
@@ -2659,42 +2622,17 @@ public static int checkappopened;
         goalgetter--;
         countofgoals--;
         expandscript.goalchec--;
-        //        int c = myDeserializedClass.response.Count;
-        //    GameObject obj = Instantiate(gaolspawn, goalscroll.content);
-        //gaolspawn.transform.SetParent(goaltranform);
-
-        RectTransform cre;
-        cre = goalscroll.GetComponent<RectTransform>();
-        cre.sizeDelta = new Vector2(cre.sizeDelta.x, cre.sizeDelta.y - sizeofgoal.y);
-        goalscroll.GetComponent<RectTransform>().sizeDelta = cre.sizeDelta;
-        goalscroll.viewport.sizeDelta = cre.sizeDelta;
-
-        goalscroll.content.sizeDelta = new Vector2(sizeofgoal.x, sizeofgoal.y / countofgoals);
-        goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight -= sizeofgoal.y;
-        goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta = new Vector2(goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta.x, goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight);
-        parentscroll.content.sizeDelta = new Vector2(parentscroll.content.sizeDelta.x, parentscroll.content.sizeDelta.y - sizeofgoal.y);
+        ExpandOnClick.ResizeEditableGoals(goaltranform, goalscroll, gaolspawn, goalscroll.content.childCount - 1);
 
 
         Debug.Log("goals: " + goalgetter);
     }
     public void goaladder()
     {
-       goalgetter++;
+        goalgetter++;
         countofgoals++;
-        //        int c = myDeserializedClass.response.Count;
-        GameObject obj = Instantiate(gaolspawn, goalscroll.content);
-        //gaolspawn.transform.SetParent(goaltranform);
-      
-        RectTransform cre;
-        cre =  goalscroll.GetComponent<RectTransform>();
-        cre.sizeDelta = new Vector2(cre.sizeDelta.x, cre.sizeDelta.y + sizeofgoal.y);
-        goalscroll.GetComponent<RectTransform>().sizeDelta = cre.sizeDelta;
-        goalscroll.viewport.sizeDelta = cre.sizeDelta;
-        goalscroll.content.sizeDelta = new Vector2(sizeofgoal.x, sizeofgoal.y *countofgoals);
-  
-        goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight += sizeofgoal.y;
-        goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta = new Vector2(goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta.x, goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight);
-        parentscroll.content.sizeDelta = new Vector2(parentscroll.content.sizeDelta.x,  parentscroll.content.sizeDelta.y + sizeofgoal.y);
+        Instantiate(gaolspawn, goalscroll.content);
+        ExpandOnClick.ResizeEditableGoals(goaltranform, goalscroll, gaolspawn, goalscroll.content.childCount);
 
 
         Debug.Log("goals: " + goalgetter);
@@ -3204,71 +3142,11 @@ public static int checkappopened;
 
        //link
         List<Link> linkgoals = new List<Link>();
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < linksurl.Length; i++)
         {
-            
-            if (links[i].isOn==true|| linksprites[i].activeSelf)
-            {
-
-
-
-                if (linksurl[i].text != "")
-                {
-
-
-
-                    for(int k=0;k<4;k++)
-                    {
-                        char a = mysecondstring[k];
-                        char c = linksurl[i].text[k];
-                        if (c == a)
-                        {
-                            if(k==3)
-                            {
-                                linksurl[i].text = "" + linksurl[i].text;
-                                
-                            }
-                        }
-                    }
-                        for (int j = 0; j < 7; j++)
-                    {
-                        char b = mystring[j];
-                        char c = linksurl[i].text[j];
-
-                        char d = mythirdstring[j];
-                        char e = linksurl[i].text[j];
-                        if (b == c)
-                        {
-                            Debug.Log(c);
-                        }
-
-                        else if (d==e)
-                        {
-
-                            Debug.Log(c);
-
-                        }
-                        else
-                        {
-                            linksurl[i].text = "https://" + linksurl[i].text;
-                            break;
-                        }
-                    }
-
-                    //   char c = s[i];
-                    //    Debug.Log(c);
-
-
-
-
-                    Link temp = new Link();
-                    temp.url = linksurl[i].text.Normalize();
-                    temp.title = linktitle[i];
-                    linkgoals.Add(temp);
-                }
-
-            } 
-        
+            string url = linksurl[i]?.text;
+            if (!string.IsNullOrWhiteSpace(url))
+                linkgoals.Add(new Link { title = linktitle[i], url = url });
         }
 
 
@@ -3640,16 +3518,26 @@ public static int checkappopened;
     {
         if (race == null || ApiRequestGenerator.guestlogin != 0) return false;
         return PRracerecord.instance?.reacerecords?.Any(record =>
-            EventDateParser.TryParse(record?.eventDate, out DateTime day) &&
-            string.Equals(record.city, race.location, StringComparison.OrdinalIgnoreCase) &&
-            (day == race.sortDate.Date && string.Equals(record.eventName, race.name, StringComparison.OrdinalIgnoreCase) ||
-             race.entries?.Any(entry => entry.date.Date == day &&
-                 (string.Equals(record.eventName, race.name, StringComparison.OrdinalIgnoreCase) ||
-                  string.Equals(record.eventName, DiscoveredRaceName(race, entry), StringComparison.OrdinalIgnoreCase))) == true)) == true;
+            record != null && MatchesDiscoveredRace(race, record.eventName, record.eventDate, record.city,
+                record.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url)) == true;
     }
 
-    internal void SaveDiscoveredRace(RaceDiscoveryController.RaceResult race,
-        Action<string> complete)
+    private static bool MatchesDiscoveredRace(RaceDiscoveryController.RaceResult race, string name, string date,
+        string city, string importUrl)
+    {
+        if (!EventDateParser.TryParse(date, out DateTime day)) return false;
+        bool sameName = string.Equals(name, race.name, StringComparison.OrdinalIgnoreCase);
+        bool sameCity = string.Equals(city, race.location, StringComparison.OrdinalIgnoreCase);
+        bool sameListing = RunSignupRaceSearch.IsRunSignupImport(importUrl) &&
+            string.Equals(importUrl.TrimEnd('/'), race.url?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+        return (day == race.sortDate.Date && (sameListing || sameCity && sameName)) ||
+            race.entries?.Any(entry => entry.date.Date == day &&
+                (sameListing || sameCity && (sameName ||
+                 string.Equals(name, DiscoveredRaceName(race, entry), StringComparison.OrdinalIgnoreCase)))) == true;
+    }
+
+    internal void OpenOrSaveDiscoveredRace(RaceDiscoveryController.RaceResult race,
+        Action<string> complete, Action onOpenPlanLimit)
     {
         if (ApiRequestGenerator.guestlogin != 0 || string.IsNullOrEmpty(apigetter.jwt))
         {
@@ -3659,29 +3547,6 @@ public static int checkappopened;
         if (race.sortDate == default || string.IsNullOrWhiteSpace(race.location))
         {
             complete("RunSignup didn't provide a race date or city. Add this race manually in Erny.");
-            return;
-        }
-
-        if (HasDiscoveredRace(race))
-        {
-            complete(null);
-            screencurenter(1);
-            return;
-        }
-        var records = PRracerecord.instance?.reacerecords;
-        int count = 0;
-        if (records != null)
-        {
-            foreach (var record in records)
-            {
-                if (!EventDateParser.TryParse(record?.eventDate, out DateTime day) || day.Year != race.sortDate.Year)
-                    continue;
-                count++;
-            }
-        }
-        if (count >= 10 && subsciptiontext.text == "Open")
-        {
-            complete("Your Open plan allows up to 10 races per calendar year.");
             return;
         }
 
@@ -3701,8 +3566,147 @@ public static int checkappopened;
                 new Link { title = RunSignupRaceSearch.ImportLinkTitle, url = race.url }
             }
         };
-        StartCoroutine(event_Upload(baseurl + "/v1/event", Newtonsoft.Json.JsonConvert.SerializeObject(data), complete));
+        StartCoroutine(OpenOrSaveDiscoveredRace(race, data, complete, onOpenPlanLimit));
     }
+
+    private IEnumerator OpenOrSaveDiscoveredRace(RaceDiscoveryController.RaceResult race, eventdata2send data,
+        Action<string> complete, Action onOpenPlanLimit)
+    {
+        // Read the latest saved finish time and avoid adding a duplicate from a stale profile cache.
+        using var request = new UnityWebRequest(baseurl + "/v1/event/user?type=des&sort=eventDate", UnityWebRequest.kHttpVerbPOST);
+        request.SetRequestHeader("Authorization", "Bearer " + apigetter.jwt);
+        request.SetRequestHeader("Content-Type", "application/json");
+        request.downloadHandler = new DownloadHandlerBuffer();
+        request.timeout = 15;
+        yield return request.SendWebRequest();
+
+        Root races = null;
+        if (request.result == UnityWebRequest.Result.Success)
+        {
+            try { races = Newtonsoft.Json.JsonConvert.DeserializeObject<Root>(request.downloadHandler.text); }
+            catch (Newtonsoft.Json.JsonException) { }
+        }
+
+        if (races?.success != true || races.response == null)
+        {
+            complete(request.responseCode == 401 ? "Your session expired. Sign in again to open this race."
+                : "Couldn't check your saved races. Please try again.");
+            yield break;
+        }
+
+        var saved = races.response.Where(record => !string.IsNullOrEmpty(record?._id) &&
+                MatchesDiscoveredRace(race, record.eventName, record.eventDate, record.city,
+                    record.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url))
+            .OrderByDescending(record => EventDateParser.TryParse(record.eventDate, out DateTime day) &&
+                day == race.sortDate.Date).FirstOrDefault();
+        if (saved != null)
+        {
+            var existing = Newtonsoft.Json.Linq.JObject.FromObject(saved).ToObject<recievedata.mydata>();
+            existing.galleryImages = saved.galleryImages;
+            complete(OpenDiscoveredRace(existing, newlyAdded: false) ? null : "Couldn't open this race in Erny.");
+            yield break;
+        }
+
+        if (ReachesOpenRaceLimit(races.response.Select(record => record?.eventDate), race.sortDate.Year,
+                UserSubscriptionState.IsLoaded && UserSubscriptionState.IsSubscribed))
+        {
+            if (UserSubscriptionState.IsLoaded) onOpenPlanLimit();
+            else complete("We're still checking your plan. Please try again.");
+            yield break;
+        }
+
+        yield return event_Upload(baseurl + "/v1/event", Newtonsoft.Json.JsonConvert.SerializeObject(data), complete);
+    }
+
+    private bool OpenNewRunSignupRace(nEvent saved, string submittedRace)
+    {
+        if (string.IsNullOrEmpty(saved?._id)) return false;
+
+        // The create response may omit fields; the successful import's payload already has the edit defaults.
+        var race = Newtonsoft.Json.JsonConvert.DeserializeObject<recievedata.mydata>(submittedRace);
+        string importUrl = race?.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url;
+        if (!RunSignupRaceSearch.IsRunSignupImport(importUrl)) return false;
+
+        if (EventDateParser.TryParse(saved.eventDate, out _)) race.eventDate = saved.eventDate;
+        race.time = saved.time ?? race.time;
+        race._id = saved._id;
+        return OpenDiscoveredRace(race, newlyAdded: true);
+    }
+
+    private bool OpenDiscoveredRace(recievedata.mydata race, bool newlyAdded)
+    {
+        if (race == null || canv == null || !EventDateParser.TryParse(race.eventDate, out DateTime day)) return false;
+        var discovery = RaceDiscoveryController.Instance;
+        var card = canv.GetComponentsInChildren<recievedata>(true).FirstOrDefault(candidate => candidate.update != null);
+        if (discovery == null || card == null) return false;
+
+        bool openCard = RunSignupRaceSearch.ShouldOpenDiscoveredRaceCard(race.eventDate, race.time, EventDateParser.Today);
+        race.eventDate = day.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
+        race.eventdatetoshow = race.eventDate;
+        if (!RunSignupRaceSearch.HasRecordedFinishTime(race.time)) race.time = "00:00:00";
+        race.distance ??= new recievedata.Distance();
+        if (race.distance.istance?.Split('.').Length != 3) race.distance.istance = "00.00.00";
+        race.distance.unit ??= "km";
+        race.goals ??= new List<recievedata.Goal>();
+        race.links ??= new List<recievedata.Link>();
+        race.journal ??= new recievedata.Journal();
+        race.result ??= new recievedata.Result();
+        race.galleryImages ??= new List<string>();
+        card.myreceivedata = race;
+        card.eventdatetoshow = race.eventDate;
+
+        discovery.Hide();
+        currentscreen = 1;
+        updatescreen = 1;
+        if (openCard)
+        {
+            eventhandler = 2;
+            if (string.IsNullOrWhiteSpace(race.image)) race.image = null;
+            card.getdata();
+            openevent();
+            return true;
+        }
+
+        card.edit();
+        updateon();
+        CanRefresh();
+        card.update.TurnOnTheUpdateAgain();
+        if (newlyAdded)
+            ShowMessagePopup(RunSignupAddedTitle,
+                "Set your distance now to keep your races sorted and have any new PRs count.", false);
+        return true;
+    }
+
+    private const string RunSignupAddedTitle = "Race added!";
+
+    internal void ShowOpenRaceLimitPopup() =>
+        ShowMessagePopup("Uh oh!", "You've reached your Open plan limit of 10 races per calendar year.", true);
+
+    internal void ShowMessagePopup(string title, string message, bool showUpgrade)
+    {
+        if (popup == null || popuppanel == null) return;
+
+        popuprefuel?.SetActive(false);
+        UpgradeBtn?.SetActive(showUpgrade);
+        popuppanel.Sharebutton?.SetActive(false);
+        popuppanel.badgeIgmDiusplay?.SetActive(false);
+        popuppanel.blackFade?.SetActive(false);
+        popupclose?.SetActive(true);
+        popup.SetActive(true);
+        popuppanel.header.text = title;
+        popuppanel.description.text = message;
+        popuppanel.pp.Play("popp", 0, 0f);
+    }
+
+    internal void CloseRunSignupAddedPopup()
+    {
+        if (popup != null && popup.activeSelf && popuppanel?.header?.text == RunSignupAddedTitle)
+            popup.SetActive(false);
+    }
+
+    internal static bool ReachesOpenRaceLimit(IEnumerable<string> eventDates, int raceYear, bool isPaid) =>
+        !isPaid && eventDates.Where(date => EventDateParser.TryParse(date, out DateTime day) && day.Year == raceYear)
+            .Skip(9).Any();
 
     IEnumerator event_Upload(string url, string bodyJsonString, Action<string> discoveryComplete = null)
     {
@@ -3744,7 +3748,8 @@ public static int checkappopened;
             {
                 discoveryComplete(null);
                 badges.instance?.badgecount();
-                screencurenter(1);
+                if (!OpenNewRunSignupRace(myDeserializedClass.response?.@event, bodyJsonString))
+                    screencurenter(1);
                 yield break;
             }
             EventGalleryPicker.Instance?.ResetImages();
@@ -4357,21 +4362,6 @@ public static int checkappopened;
 
         }
 
-        if (checksize == 0)
-        {
-            if (myDeserializedClass.response.Count > 3)
-            {
-                int c = myDeserializedClass.response.Count;// - 3;
-
-            Eventscrol.content.sizeDelta = new Vector2(eventscroll.content.sizeDelta.x, singleitemsize.y * c);
-                if (c > 9)
-                {
-                    Eventscrol.content.sizeDelta += new Vector2(eventscroll.content.sizeDelta.x, singleitemsize.y * 3);
-                }
-            }
-            Debug.Log("yaho " + singleitemsize.y);
-        checksize = 1;
-    }
     }
 
 

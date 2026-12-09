@@ -1,8 +1,6 @@
 using DG.Tweening;
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 public class ExpandOnClick : MonoBehaviour
@@ -35,53 +33,25 @@ public class ExpandOnClick : MonoBehaviour
         initialExpandedHeight = myexpandsize.y;
     }
 
-    private void Update()
+    // Packet uses index -1 because its header is not an ExpandOnClick section.
+    internal static void CloseOtherSections(GameObject[] buttons, int selectedIndex,
+        System.Action<ExpandOnClick> closeGoals)
     {
-        if (!clicked || ExpandedWindow == null ||
-            ExpandedWindow.name != "GalleryOpen" ||
-            !ExpandedWindow.gameObject.activeInHierarchy)
-            return;
-
-        Vector2 position;
-        if (Input.touchCount > 0)
+        for (int i = 0; i < buttons.Length; i++)
         {
-            Touch touch = Input.GetTouch(0);
-            if (touch.phase != TouchPhase.Began)
-                return;
-            position = touch.position;
-        }
-        else if (Input.GetMouseButtonDown(0))
-            position = Input.mousePosition;
-        else
-            return;
+            if (i == selectedIndex || buttons[i] == null ||
+                !buttons[i].TryGetComponent<ExpandOnClick>(out var section) ||
+                !section.clicked || !section.ExpandedWindow.gameObject.activeInHierarchy)
+                continue;
 
-        EventSystem eventSystem = EventSystem.current;
-        if (eventSystem == null)
-            return;
-
-        var hits = new List<RaycastResult>();
-        eventSystem.RaycastAll(
-            new PointerEventData(eventSystem) { position = position }, hits);
-        if (hits.Count == 0)
-            return;
-
-        Button button = hits[0].gameObject.GetComponentInParent<Button>();
-        if (button == null || !button.IsInteractable() ||
-            button.transform == transform ||
-            button.transform.IsChildOf(ExpandedWindow) ||
-            button.GetComponentInParent<GalleryPreviewPanel>() != null ||
-            button.GetComponentInParent<ImageCropper>() != null)
-            return;
-
-        for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
-        {
-            if (button.onClick.GetPersistentTarget(i) is EventGalleryPicker &&
-                (button.onClick.GetPersistentMethodName(i) == "PickFromGallery" ||
-                 button.onClick.GetPersistentMethodName(i) == "CaptureFromCamera"))
-                return;
+            if (i == 0) closeGoals(section);
+            else section.Shrink();
         }
 
-        Shrink();
+        if (selectedIndex >= 0 && selectedIndex < buttons.Length &&
+            buttons[selectedIndex] != null &&
+            buttons[selectedIndex].TryGetComponent<ExpandOnClick>(out var selected))
+            EventPacketPanel.FindPanel(selected.scrool)?.Collapse();
     }
 
 
@@ -151,7 +121,8 @@ public class ExpandOnClick : MonoBehaviour
             scrool.content.DOSizeDelta(new Vector2(scrool.content.sizeDelta.x, scrool.content.sizeDelta.y - myexpandsize.y), duration, false);
             //        scrool.content.sizeDelta = new Vector2(scrool.content.sizeDelta.x, scrool.content.sizeDelta.y - myexpandsize.y);
             ExpandedWindow.gameObject.transform.DOScaleY(0, duration);
-            StartCoroutine(turnoffobjet(ExpandedWindow.gameObject));
+            if (duration <= 0f) ExpandedWindow.gameObject.SetActive(false);
+            else StartCoroutine(turnoffobjet(ExpandedWindow.gameObject));
         }
         IEnumerator turnoffobjet(GameObject x)
         {
@@ -245,7 +216,8 @@ public class ExpandOnClick : MonoBehaviour
             scrool.content.DOSizeDelta(new Vector2(scrool.content.sizeDelta.x, scrool.content.sizeDelta.y - myexpandsize.y), duration, false);
             //        scrool.content.sizeDelta = new Vector2(scrool.content.sizeDelta.x, scrool.content.sizeDelta.y - myexpandsize.y);
             ExpandedWindow.gameObject.transform.DOScaleY(0, duration);
-            StartCoroutine(turnoffobjet(ExpandedWindow.gameObject));
+            if (duration <= 0f) ExpandedWindow.gameObject.SetActive(false);
+            else StartCoroutine(turnoffobjet(ExpandedWindow.gameObject));
         }
         IEnumerator turnoffobjet(GameObject x)
         {
@@ -261,6 +233,21 @@ public class ExpandOnClick : MonoBehaviour
 
 
 
+
+    internal static void ResizeEditableGoals(RectTransform section, ScrollRect list, GameObject rowPrefab, int rowCount)
+    {
+        var listRect = (RectTransform)list.transform;
+        float rowHeight = ((RectTransform)rowPrefab.transform).rect.height;
+        float listHeight = Mathf.Max(1, rowCount) * rowHeight;
+        listRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, listHeight);
+        list.viewport.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, listHeight);
+        list.content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, listHeight);
+
+        // Count the space above the rows and leave room before the next section.
+        float height = -listRect.anchoredPosition.y + listHeight + 24f;
+        section.GetComponent<LayoutElement>().preferredHeight = height;
+        section.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+    }
 
     public static void RefreshGalleryHeight(RectTransform gallery)
     {
@@ -369,7 +356,7 @@ public class ExpandOnClick : MonoBehaviour
         click = 1;
 
         scrool.content.GetComponent<VerticalLayoutGroup>().enabled = false;
-        scrool.content.DOSizeDelta(new Vector2(scrool.content.sizeDelta.x, scrool.content.sizeDelta.y + myexpandsize.y), 0f, true);
+        scrool.content.sizeDelta += Vector2.up * myexpandsize.y;
         expandedSizeApplied = true;
         //        scrool.content.sizeDelta = new Vector2(scrool.content.sizeDelta.x, scrool.content.sizeDelta.y+ myexpandsize.y);
         ExpandedWindow.gameObject.transform.DOScaleY(1, 0f);
@@ -447,15 +434,13 @@ public class ExpandOnClick : MonoBehaviour
     public void Shrink() 
     {
         clicked = false;
+        click = 0;
         if (LastExpandedWindow == ExpandedWindow)
             LastExpandedWindow = null;
-        Debug.Log("Shrink Me");
-      //  ExpandedIndicator.sprite = shrunk;
-       scrool.content.DOSizeDelta(new Vector2(scrool.content.sizeDelta.x, scrool.content.sizeDelta.y - myexpandsize.y), 0f, true);
+        if (expandedSizeApplied)
+            scrool.content.sizeDelta -= Vector2.up * myexpandsize.y;
         expandedSizeApplied = false;
-        //        scrool.content.sizeDelta = new Vector2(scrool.content.sizeDelta.x, scrool.content.sizeDelta.y - myexpandsize.y);
-        ExpandedWindow.gameObject.transform.DOScaleY(0, 0);
-        StartCoroutine(turnoffobjet(ExpandedWindow.gameObject));
+        ExpandedWindow.gameObject.SetActive(false);
     }
     IEnumerator turnoffobjet(GameObject x) 
     {

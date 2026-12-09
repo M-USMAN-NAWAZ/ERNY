@@ -88,15 +88,28 @@ internal static class EventPacketApi
             {
                 string message = request.responseCode == 401 ? "Sign in again to access this packet."
                     : request.responseCode == 403 ? "Only the event owner can access this packet."
+                    : method == "DELETE" ? "Couldn't delete this document. Try again."
                     : request.responseCode == 400 ? "Staging rejected the document. Check the file type and size."
                     : "Couldn't access the packet. Try again.";
                 complete(null, message);
                 yield break;
             }
-            if (TryRead(request.downloadHandler.text, out var documents)) complete(documents, null);
+            string body = request.downloadHandler.text;
+            if (!string.IsNullOrWhiteSpace(body) && TryRead(body, out var documents)) complete(documents, null);
+            else if (method == "DELETE" && DeleteSucceeded(body)) complete(null, null);
             else complete(null, "Staging returned an unexpected packet response.");
         }
     }
+
+    internal static bool DeleteSucceeded(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return true;
+        try { return HasSuccess(JObject.Parse(json)); }
+        catch (JsonException) { return false; }
+    }
+
+    private static bool HasSuccess(JObject root) =>
+        root["success"] is JValue { Type: JTokenType.Boolean, Value: true };
 
     internal static bool TryRead(string json, out List<Document> documents)
     {
@@ -104,7 +117,7 @@ internal static class EventPacketApi
         try
         {
             var root = JObject.Parse(json);
-            if ((bool?)root["success"] != true) return false;
+            if (!HasSuccess(root)) return false;
             var payload = root["response"] ?? root["data"];
             var items = payload is JObject obj ? obj["documents"] as JArray : payload as JArray;
             if (items == null) return false;

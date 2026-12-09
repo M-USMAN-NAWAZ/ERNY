@@ -729,10 +729,10 @@ RectTransform:
   - {fileID: 225679235}
   m_Father: {fileID: 4386439188832726594}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: -7.659973, y: -105.99}
-  m_SizeDelta: {x: 15.699951, y: 211.99}
+  m_AnchoredPosition: {x: -7.659973, y: 0}
+  m_SizeDelta: {x: 15.699951, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &550155139197031008
 GameObject:
@@ -766,11 +766,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 550155138868974254}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.032272235, y: 0.31733862}
-  m_AnchorMax: {x: 0.787, y: 0.89986163}
-  m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 0, y: 0}
-  m_Pivot: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0.032272235, y: 1}
+  m_AnchorMax: {x: 0.6460905, y: 1}
+  m_AnchoredPosition: {x: -10, y: -26}
+  m_SizeDelta: {x: -20, y: 95}
+  m_Pivot: {x: 0.5, y: 1}
 --- !u!222 &550155139197031013
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -803,10 +803,10 @@ MonoBehaviour:
     m_Font: {fileID: 12800000, guid: fbcab4e35af60c745a0330fd6a4301d4, type: 3}
     m_FontSize: 70
     m_FontStyle: 0
-    m_BestFit: 1
+    m_BestFit: 0
     m_MinSize: 6
     m_MaxSize: 70
-    m_Alignment: 3
+    m_Alignment: 0
     m_AlignByGeometry: 0
     m_RichText: 1
     m_HorizontalOverflow: 0
@@ -1625,10 +1625,10 @@ RectTransform:
   - {fileID: 550155138868974254}
   m_Father: {fileID: 4386439188247944301}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 1}
+  m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 879.3999, y: -115.000046}
-  m_SizeDelta: {x: 1720.2, y: 211.99}
+  m_AnchoredPosition: {x: 879.3999, y: -9.005}
+  m_SizeDelta: {x: 1720.2, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &4386439189101753691
 GameObject:
@@ -1686,6 +1686,7 @@ MonoBehaviour:
   layoutGroup: {fileID: 5608338621792357981}
   ss: {fileID: 303484375}
   eventname: {fileID: 550155139197031014}
+  raceListCountdown: {fileID: 6632399876151103159}
   checkdel: 0
   delete: {fileID: 550155139831617978}
   Delete: {fileID: 5944975847231787489}
@@ -1880,10 +1881,10 @@ RectTransform:
   - {fileID: 550155139224294753}
   m_Father: {fileID: 550155138868974254}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.0311448, y: 0.042466674}
-  m_AnchorMax: {x: 0.5041007, y: 0.42403653}
-  m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 0.0000076293945, y: 0}
+  m_AnchorMin: {x: 0.0311448, y: 0}
+  m_AnchorMax: {x: 0.5041007, y: 0}
+  m_AnchoredPosition: {x: 0, y: 49.45}
+  m_SizeDelta: {x: 0.0000076293945, y: 80.89}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &5608338621792357981
 MonoBehaviour:

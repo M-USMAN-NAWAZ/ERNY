@@ -16,6 +16,8 @@ public class GalleryThumbnailItem : MonoBehaviour,
 
     [Header("Delete")]
     [SerializeField] private Button deleteButton;
+    internal Button DeleteButton => deleteButton;
+    internal const float DeleteRevealSeconds = 2f;
 
     public Texture2D Texture { get; private set; }
     public string UploadedUrl { get; private set; }
@@ -130,7 +132,7 @@ public class GalleryThumbnailItem : MonoBehaviour,
 
     private IEnumerator HideDeleteAfterDelay()
     {
-        yield return new WaitForSecondsRealtime(2f);
+        yield return new WaitForSecondsRealtime(DeleteRevealSeconds);
 
         hideCoroutine = null;
         HideDeleteButton();

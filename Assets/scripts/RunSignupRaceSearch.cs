@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
+using DatePrecision = RaceDiscoveryController.DatePrecision;
 
 public static class RunSignupRaceSearch
 {
@@ -12,11 +13,82 @@ public static class RunSignupRaceSearch
     private static readonly CultureInfo US = CultureInfo.GetCultureInfo("en-US");
     internal const string ImportLinkTitle = "Erny RunSignup Import";
 
+    private static readonly (decimal Km, string Type)[] RecordDistances =
+    {
+        (5m, "5K"), (10m, "10K"), (15m, "15K"), (21.0975m, "HALFATHON"), (42.195m, "MARATHON")
+    };
+
+    internal static bool IsRunSignupImport(string importUrl) =>
+        Uri.TryCreate(importUrl, UriKind.Absolute, out var address) &&
+        (address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp) &&
+        (address.Host.Equals("runsignup.com", StringComparison.OrdinalIgnoreCase) ||
+         address.Host.EndsWith(".runsignup.com", StringComparison.OrdinalIgnoreCase));
+
+    public static string CategoryForEditedRace(string importUrl, string distance, string unit, string currentType)
+    {
+        if (!IsRunSignupImport(importUrl)) return currentType;
+        var parts = distance?.Split('.');
+        // The edit field groups hundredths as 00.06.20 for 6.20, not 0.0620.
+        if (parts?.Length != 3 || parts.Any(part => part.Length < 1 || part.Length > 2) ||
+            !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int hundreds) ||
+            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int whole) ||
+            !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int hundredths))
+            return "OTHER";
+
+        decimal km = hundreds * 100 + whole + hundredths / 100m;
+        if (km <= 0) return "OTHER";
+        if (unit == "mi") km *= 1.609344m;
+        else if (unit != "km") return "OTHER";
+        return RecordDistances.OrderBy(record => Math.Abs(record.Km - km)).First().Type;
+    }
+
+    internal static bool IsUnfinishedImport(string importUrl, string time, string eventDate) =>
+        IsRunSignupImport(importUrl) && (!TimeSpan.TryParseExact(time, new[] { @"h\:mm\:ss", @"hh\:mm\:ss" },
+            CultureInfo.InvariantCulture, out var elapsed) || elapsed <= TimeSpan.Zero ||
+            (EventDateParser.TryParse(eventDate, out DateTime day) && day > EventDateParser.Today));
+
+    public static bool ShouldOpenDiscoveredRaceCard(string eventDate, string time, DateTime today) =>
+        EventDateParser.TryParse(eventDate, out DateTime day) && day < today.Date && HasRecordedFinishTime(time);
+
+    internal static bool HasRecordedFinishTime(string time)
+    {
+        var parts = time?.Split(':');
+        return parts?.Length == 3 &&
+            int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int hours) &&
+            int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minutes) && minutes < 60 &&
+            int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) && seconds < 60 &&
+            (hours > 0 || minutes > 0 || seconds > 0);
+    }
+
     internal static bool NeedsRaceDetails(string importUrl, string distance, string time) =>
-        !string.IsNullOrEmpty(importUrl) && (!HasNonZeroDigit(distance) || !HasNonZeroDigit(time));
+        IsRunSignupImport(importUrl) && (!HasNonZeroDigit(distance) || !HasNonZeroDigit(time));
 
     private static bool HasNonZeroDigit(string value) =>
         value != null && value.Any(c => c >= '1' && c <= '9');
+
+    internal static DateTime PeriodBound(DateTime date, DatePrecision precision, bool from) => precision switch
+    {
+        DatePrecision.Year => from ? new DateTime(date.Year, 1, 1) : new DateTime(date.Year, 12, 31),
+        DatePrecision.Month => new DateTime(date.Year, date.Month, from ? 1 : DateTime.DaysInMonth(date.Year, date.Month)),
+        _ => date.Date
+    };
+
+    internal static DateTime SearchStart(RaceDiscoveryController.SearchFilters filters, DateTime today)
+    {
+        if (filters.fromDate is DateTime from) return PeriodBound(from, filters.fromPrecision, true);
+        if (filters.toDate is DateTime to && filters.toPrecision != DatePrecision.Day)
+            return PeriodBound(to, filters.toPrecision, true);
+        return filters.toDate?.Date < today.Date
+            ? new DateTime(RaceDiscoveryController.FirstCalendarYear, 1, 1) : today.Date;
+    }
+
+    internal static DateTime? SearchEnd(RaceDiscoveryController.SearchFilters filters)
+    {
+        if (filters.toDate is DateTime to) return PeriodBound(to, filters.toPrecision, false);
+        if (filters.fromDate is DateTime from && filters.fromPrecision != DatePrecision.Day)
+            return PeriodBound(from, filters.fromPrecision, false);
+        return null;
+    }
 
     // Public discovery endpoint; never embed the account API password in a player build.
     public static List<string> BuildUrls(RaceDiscoveryController.SearchFilters f, int page, DateTime today)
@@ -27,17 +99,11 @@ public static class RunSignupRaceSearch
             { "country", f.country }, { "state", f.state }, { "zipcode", f.zip }, { "radius", f.radiusMiles },
             { "distance_units", "K" }, { "search_start_date_only", "T" }
         };
-        var start = today.Date;
-        if (int.TryParse(f.fromMonth, out int month))
-        {
-            start = new DateTime(today.Year, month, 1);
-            if (start.AddMonths(1) <= today.Date) start = start.AddYears(1);
-        }
+        var start = SearchStart(f, today);
         common["start_date"] = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        if (int.TryParse(f.toMonth, out int endMonth))
+        if (SearchEnd(f) is DateTime end)
         {
-            var end = new DateTime(start.Year, endMonth, 1).AddMonths(1).AddDays(-1);
-            if (end < start) end = end.AddYears(1);
+            if (end < start) throw new ArgumentException("From date must not be after To date.");
             common["end_date"] = end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
         double minimum = 0, maximum = double.MaxValue;
@@ -132,7 +198,8 @@ public static class RunSignupRaceSearch
         }
     }
 
-    public static List<RaceDiscoveryController.RaceResult> Parse(string json, out int rawCount)
+    public static List<RaceDiscoveryController.RaceResult> Parse(string json, out int rawCount,
+        DateTime? from = null, DateTime? to = null)
     {
         using var reader = new Newtonsoft.Json.JsonTextReader(new System.IO.StringReader(json));
         reader.DateParseHandling = Newtonsoft.Json.DateParseHandling.None;
@@ -154,6 +221,21 @@ public static class RunSignupRaceSearch
             string endText = (string)r["next_end_date"];
             if (string.IsNullOrWhiteSpace(endText)) endText = (string)events.FirstOrDefault()?["end_time"];
             EventDateParser.TryParse(endText, out DateTime endDate);
+            if (from.HasValue || to.HasValue)
+            {
+                // A listing can contain several editions or events. Show the matching running dates,
+                // not the listing's overall next date when that date falls outside the search.
+                var dated = events.Select(e => (entry: e,
+                    day: EventDateParser.TryParse((string)e["start_time"], out var day) ? day : default)).ToArray();
+                var matches = dated.Where(e => InRange(e.day, from, to)).OrderBy(e => e.day).ToArray();
+                if (matches.Length > 0)
+                {
+                    events = matches.Select(e => e.entry).ToArray();
+                    date = matches[0].day;
+                    EventDateParser.TryParse((string)events[0]["end_time"], out endDate);
+                }
+                else if (dated.Any(e => e.day != default) || !InRange(date, from, to)) continue;
+            }
             var address = r["address"];
             var distances = events.Select(e => (string)e["distance"]).Where(v => !string.IsNullOrWhiteSpace(v)).Distinct();
             results.Add(new RaceDiscoveryController.RaceResult {
@@ -176,6 +258,10 @@ public static class RunSignupRaceSearch
         }
         return results;
     }
+
+    private static bool InRange(DateTime day, DateTime? from, DateTime? to) =>
+        day != default && (!from.HasValue || day.Date >= from.Value.Date)
+            && (!to.HasValue || day.Date <= to.Value.Date);
 
     public static eventgetter.Distance ImportDistance(string value, out string type)
     {

@@ -179,47 +179,8 @@ public class updataeven : MonoBehaviour
     }
     public void changeurl(int url)
     {
-        if (links[url].isOn)
-        {
-          
-            for (int i = 0; i < linksobj.Length; i++)
-            {
-
-
-                if (i == url)
-                {
-                    linksobj[i].SetActive(true);
-
-                    if (linksurl[i].text != "")
-                    {
-                        linksprites[i].SetActive(true);
-                    }
-                    else
-                    {
-                        linksprites[i].SetActive(false);
-
-                    }
-                
-                
-                }
-                else
-                {
-                    if (linksurl[i].text != "")
-                    {
-                        linksprites[i].SetActive(true);
-                    }
-                    else
-                    {
-                        linksprites[i].SetActive(false);
-
-                    }
-                    links[i].isOn = false;
-                    linksobj[i].SetActive(false);
-                }
-            }
-
-
-        }
+        if ((uint)url >= links.Length || (uint)url >= linksurl.Length) return;
+        EventLinkInput.Open(this, links[url], linksurl[url], linksprites[url], linktitle[url]);
     }
     public void changeupper()
     {
@@ -403,24 +364,8 @@ public class updataeven : MonoBehaviour
     public void goalminuser()
     {
         goalgetter--;
-      
-            countofgoals--;
-            //        int c = myDeserializedClass.response.Count;
-            //    GameObject obj = Instantiate(gaolspawn, goalscroll.content);
-            //gaolspawn.transform.SetParent(goaltranform);
-
-            RectTransform cre;
-            cre = goalscroll.GetComponent<RectTransform>();
-            cre.sizeDelta = new Vector2(cre.sizeDelta.x, cre.sizeDelta.y - sizeofgoal.y);
-            goalscroll.GetComponent<RectTransform>().sizeDelta = cre.sizeDelta;
-            goalscroll.viewport.sizeDelta = cre.sizeDelta;
-            goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta = new Vector2(goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta.x, goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight);
-           
-                goalscroll.content.sizeDelta = new Vector2(sizeofgoal.x, sizeofgoal.y / countofgoals);
-            
-            goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight -= sizeofgoal.y ;
-        
-        parentscroll.content.sizeDelta = new Vector2(parentscroll.content.sizeDelta.x, parentscroll.content.sizeDelta.y - sizeofgoal.y);
+        countofgoals--;
+        ExpandOnClick.ResizeEditableGoals(goaltranform, goalscroll, gaolspawn, goalscroll.content.childCount - 1);
 
 
         Debug.Log("goals: " + goalgetter);
@@ -444,11 +389,7 @@ public class updataeven : MonoBehaviour
         mediaobject.GetComponent<ExpandOnClick>().checkingopen();
         sizeofgoal = orignalgaolsizedelata;
         parentscroll.content.sizeDelta = new Vector2(parentscroll.content.sizeDelta.x, 3838f); ;
-        goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight = 410;
-        goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta = new Vector2(goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta.x, goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight);
-
-        goalscroll.content.sizeDelta = sizeofgoal;
-        goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta=goaltransformsize;
+        ExpandOnClick.ResizeEditableGoals(goaltranform, goalscroll, gaolspawn, 0);
 
         Debug.Log("goals: " + goalgetter);
     }
@@ -456,6 +397,7 @@ public class updataeven : MonoBehaviour
     void Start()
     {
         instance = this;
+        EventLinkInput.HideInlineFields(linksurl, links);
 
         baseurl = baselink.Url;
         sizeofgoal = goalscroll.content.sizeDelta;
@@ -522,22 +464,10 @@ public class updataeven : MonoBehaviour
     }
     public void goaladder()
     {
-   //  sizeofgoal = goalscroll.content.sizeDelta;
-       goalgetter++;
+        goalgetter++;
         countofgoals++;
-        //        int c = myDeserializedClass.response.Count;
-        GameObject obj = Instantiate(gaolspawn, goalscroll.content);
-        //gaolspawn.transform.SetParent(goaltranform);
-        RectTransform cre;
-        cre = goalscroll.GetComponent<RectTransform>();
-        cre.sizeDelta = new Vector2(cre.sizeDelta.x, cre.sizeDelta.y + sizeofgoal.y);
-        goalscroll.GetComponent<RectTransform>().sizeDelta = cre.sizeDelta;
-        goalscroll.viewport.sizeDelta = cre.sizeDelta;
-        goalscroll.content.sizeDelta = new Vector2(sizeofgoal.x, sizeofgoal.y * countofgoals);
-
-        goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight += sizeofgoal.y;
-        goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta = new Vector2(goaltranform.gameObject.GetComponent<RectTransform>().sizeDelta.x, goaltranform.gameObject.GetComponent<LayoutElement>().preferredHeight);
-        parentscroll.content.sizeDelta = new Vector2(parentscroll.content.sizeDelta.x, parentscroll.content.sizeDelta.y + sizeofgoal.y);
+        Instantiate(gaolspawn, goalscroll.content);
+        ExpandOnClick.ResizeEditableGoals(goaltranform, goalscroll, gaolspawn, goalscroll.content.childCount);
 
 
     }
@@ -852,6 +782,12 @@ public class updataeven : MonoBehaviour
 
     public void senddata()
     {
+        if (RunSignupRaceSearch.IsRunSignupImport(runSignupImportUrl))
+        {
+            firstdistance = d1.text;
+            seconddistance = d2.text;
+            thirddistance = d3.text;
+        }
         updateBtn.interactable = false;
         saveLoader.SetActive(true);
         Event eventsenddata = new Event();
@@ -1049,7 +985,8 @@ public class updataeven : MonoBehaviour
         }
         Debug.Log("date calue:"+eventsenddata.theme);
 
-        eventsenddata.eventType = type;
+        eventsenddata.eventType = RunSignupRaceSearch.CategoryForEditedRace(
+            runSignupImportUrl, eventsenddata.distance.istance, eventsenddata.distance.unit, type);
 
 
         int month = dropmonth.GetComponent<Dropdown>().value;
@@ -1156,69 +1093,11 @@ public class updataeven : MonoBehaviour
 
         //link
         List<Link> linkgoals = new List<Link>();
-        /*   for (int i = 0; i <linkscroll.content.childCount; i++)
-           {
-               Link temp = new Link();
-               temp.url = linkscroll.content.GetChild(i).GetChild(0).GetComponent<InputField>().text.Normalize();
-
-               temp.title = linkscroll.content.GetChild(i).GetChild(1).GetComponent<InputField>().text.Normalize();
-               linkgoals.Add(temp);
-           }*/
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < linksurl.Length; i++)
         {
-
-            if (links[i].isOn == true || linksprites[i].activeSelf)
-            {
-                if (linksurl[i].text != "")
-                {
-
-
-
-                    for (int k = 0; k < 4; k++)
-                    {
-                        char a = mysecondstring[k];
-                        char c = linksurl[i].text[k];
-                        if (c == a)
-                        {
-                            if (k == 3)
-                            {
-                                linksurl[i].text = "" + linksurl[i].text;
-
-                            }
-                        }
-                    }
-                    for (int j = 0; j < 7; j++)
-                    {
-                        char b = mystring[j];
-                        char c = linksurl[i].text[j];
-
-                        char d = mythirdstring[j];
-                        char e = linksurl[i].text[j];
-
-                        if (b == c)
-                        {
-                            Debug.Log(c);
-                        }
-                        else if (d==e)
-                        {
-                            Debug.Log(d);
-                        }
-                        else
-                        {
-                            linksurl[i].text = "https://" + linksurl[i].text;
-                            break;
-                        }
-                    }
-
-                    Link temp = new Link();
-                    temp.url = linksurl[i].text.Normalize();
-                    Debug.LogError("links" + temp.title + " haha " + temp.url);
-                    temp.title = linktitle[i];
-                    linkgoals.Add(temp);
-                }
-
-            }
-
+            string url = linksurl[i]?.text;
+            if (!string.IsNullOrWhiteSpace(url))
+                linkgoals.Add(new Link { title = linktitle[i], url = url });
         }
 
 

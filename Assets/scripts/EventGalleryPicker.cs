@@ -24,6 +24,7 @@ public class EventGalleryPicker : MonoBehaviour
     [SerializeField] private RectTransform imageRow;
     [SerializeField] private Button addImageButton;
     [SerializeField] private GalleryThumbnailItem thumbnailPrefab;
+    internal Button DeleteButtonTemplate => thumbnailPrefab == null ? null : thumbnailPrefab.DeleteButton;
 
     [Header("Settings")]
     [SerializeField] private int maximumImages = 20;
@@ -40,8 +41,8 @@ public class EventGalleryPicker : MonoBehaviour
     private bool loadPreparedImages;
     private bool isImportingImages;
     private Text emptyGalleryMessage;
-    private const int NormalTopPadding = 20;
-    private const int EmptyTopPadding = 200;
+    private const int NormalTopPadding = 24;
+    private const int EmptyTopPadding = 150;
 
     // New images that still need uploading.
     public List<Texture2D> SelectedImages
@@ -431,7 +432,10 @@ public class EventGalleryPicker : MonoBehaviour
         ConfigureImageRow();
 
         if (!loadPreparedImages)
+        {
+            ExpandOnClick.RefreshGalleryHeight(imageRow);
             return;
+        }
 
         List<string> urls = preparedUploadedUrls;
         preparedUploadedUrls = null;
@@ -499,8 +503,8 @@ public class EventGalleryPicker : MonoBehaviour
         rect.anchorMin = new Vector2(0f, 1f);
         rect.anchorMax = new Vector2(1f, 1f);
         rect.pivot = new Vector2(0.5f, 1f);
-        rect.anchoredPosition = new Vector2(0f, -35f);
-        rect.sizeDelta = new Vector2(-140f, 120f);
+        rect.anchoredPosition = new Vector2(0f, -12f);
+        rect.sizeDelta = new Vector2(-140f, 126f);
 
         LayoutElement layout = messageObject.GetComponent<LayoutElement>();
         layout.ignoreLayout = true;

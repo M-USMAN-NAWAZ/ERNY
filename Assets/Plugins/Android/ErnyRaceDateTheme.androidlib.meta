@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: f51bcc27997742e6b3f64ffc5d70d976
+PluginImporter:
+  serializedVersion: 3
+  platformData:
+    Android:
+      enabled: 1
+      settings:
+        AndroidLibraryDependee: UnityLibrary
+    Any:
+      enabled: 0
+      settings: {}
+    Editor:
+      enabled: 0
+      settings: {}

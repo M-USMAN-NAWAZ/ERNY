@@ -6,11 +6,15 @@ internal sealed class RaceWebView : IDisposable
 {
     private bool open;
     private Rect bounds, cutout;
-    private float nextCookieProbe, cookieInset;
+    private float nextProbe, cookieInset;
+    internal const string OfflineMessage = "No internet connection. Go back and try again when you're online.";
     private const string CookieProbe = "(() => { const e=document.getElementById('cookiePolicyPopup'); if(!e || e.hidden || e.getAttribute('aria-hidden')==='true') return 0; const s=getComputedStyle(e), r=e.getBoundingClientRect(), v=window.visualViewport, h=v?v.height:innerHeight, y=v?v.offsetTop:0; return h>0 && s.visibility==='visible' && +s.opacity>0 && r.width>0 && r.height>0 && r.bottom>=y+h-24 ? Math.min(1,Math.max(0,(y+h-r.top)/h)) : 0; })()";
 #if UNITY_EDITOR_WIN
     private readonly RaceWebEditorPreview preview = new RaceWebEditorPreview();
     public string Status => preview.Status;
+#elif UNITY_ANDROID && !UNITY_EDITOR
+    private float nextLayout;
+    public string Status { get; private set; } = "";
 #else
     public string Status => "";
 #endif
@@ -48,6 +52,7 @@ internal sealed class RaceWebView : IDisposable
         landing = ReadAddress(1);
 #elif UNITY_ANDROID && !UNITY_EDITOR
         using var bridge = new AndroidJavaClass("com.blingar.ErnyRaceWebView");
+        if (bridge.CallStatic<bool>("hasLoadError")) return false;
         current = bridge.CallStatic<string>("address", false);
         landing = bridge.CallStatic<string>("address", true);
 #endif
@@ -83,12 +88,13 @@ internal sealed class RaceWebView : IDisposable
     public bool Open(string url)
     {
         bounds = default;
-        cookieInset = nextCookieProbe = 0;
+        cookieInset = nextProbe = 0;
 #if UNITY_EDITOR_WIN
         preview.Open(url);
 #elif UNITY_IOS && !UNITY_EDITOR
         ErnyRaceWebOpen(url);
 #elif UNITY_ANDROID && !UNITY_EDITOR
+        Status = "";
         Call("open", url);
 #else
         return false;
@@ -102,6 +108,11 @@ internal sealed class RaceWebView : IDisposable
     public void Layout(RectTransform area, RectTransform actions, Vector2 restingPosition, Vector3[] corners)
     {
         if (!open || Screen.width == 0 || Screen.height == 0) return;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        // The overlay is static while the webpage scrolls; don't project its geometry every frame.
+        if (bounds.width > 0 && Time.unscaledTime < nextLayout) return;
+        nextLayout = Time.unscaledTime + .08f;
+#endif
         var canvas = area.GetComponentInParent<Canvas>().rootCanvas;
         var camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
         var viewport = NormalizedRect(area, camera, corners);
@@ -113,9 +124,9 @@ internal sealed class RaceWebView : IDisposable
             Mathf.Min(viewport.xMax, safe.xMax / safeWidth),
             Mathf.Min(viewport.yMax, 1 - safe.yMin / safeHeight));
         if (next.width <= 0 || next.height <= 0) return;
-        if (Time.unscaledTime >= nextCookieProbe)
+        if (Time.unscaledTime >= nextProbe)
         {
-            nextCookieProbe = Time.unscaledTime + .25f;
+            nextProbe = Time.unscaledTime + .25f;
             cookieInset = MeasureCookieBanner();
         }
         var parent = (RectTransform)actions.parent;
@@ -146,8 +157,14 @@ internal sealed class RaceWebView : IDisposable
 #elif UNITY_IOS && !UNITY_EDITOR
         return ErnyRaceWebMeasureCookieBanner(CookieProbe);
 #elif UNITY_ANDROID && !UNITY_EDITOR
-        Call("measureCookieBanner", CookieProbe);
         using var bridge = new AndroidJavaClass("com.blingar.ErnyRaceWebView");
+        if (bridge.CallStatic<bool>("hasLoadError"))
+        {
+            Status = Application.internetReachability == NetworkReachability.NotReachable
+                ? OfflineMessage : "Couldn't load the race page. Go back and try again.";
+            return 0f;
+        }
+        Call("measureCookieBanner", CookieProbe);
         return bridge.CallStatic<float>("cookieBannerInset");
 #else
         return 0;

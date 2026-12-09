@@ -148,6 +148,7 @@ public sealed class CalendarScreenController : MonoBehaviour
             statusText = transform.Find("Calendar Status").GetComponent<Text>();
         if (listContent == null)
             listContent = transform.Find("Calendar Event List/Viewport/Content").GetComponent<RectTransform>();
+        listContent.GetComponent<VerticalLayoutGroup>().childControlHeight = true;
         if (listRowTemplate == null)
         {
             Transform template = transform.Find("Event Row Template");
@@ -584,14 +585,17 @@ public sealed class CalendarScreenController : MonoBehaviour
         GameObject row = new GameObject(
             "Calendar Item " + item.Title,
             typeof(RectTransform),
-            typeof(LayoutElement));
+            typeof(LayoutElement),
+            typeof(CalendarEventRow));
         row.layer = 5;
         row.transform.SetParent(listContent, false);
         row.GetComponent<LayoutElement>().preferredHeight = 50f;
 
         Image dot = CreateImage("Type", row.transform, item.IsManual ? Green : Red);
         dot.sprite = circleSprite;
-        SetAnchors(dot.rectTransform, 0f, 0.20f, 0.07f, 0.80f);
+        SetAnchors(dot.rectTransform, 0f, 1f, 0.07f, 1f);
+        dot.rectTransform.sizeDelta = new Vector2(0f, 30f);
+        dot.rectTransform.anchoredPosition = new Vector2(0f, -25f);
 
         string title = string.IsNullOrWhiteSpace(item.Title) ? "Untitled event" : item.Title;
         Text label = CreateText(
@@ -600,9 +604,12 @@ public sealed class CalendarScreenController : MonoBehaviour
             title,
             22,
             Navy,
-            TextAnchor.MiddleLeft,
+            TextAnchor.UpperLeft,
             FontStyle.Normal);
         SetAnchors(label.rectTransform, 0.09f, 0f, 1f, 1f);
+        label.rectTransform.sizeDelta = new Vector2(0f, -16f);
+        label.resizeTextForBestFit = false;
+        row.GetComponent<CalendarEventRow>().Initialize(false, false, null);
     }
 
     private void DeleteCalendarEvent(CalendarItem item)

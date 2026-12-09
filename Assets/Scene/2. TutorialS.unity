@@ -5747,7 +5747,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.07166445, y: 0.23524733}
   m_AnchorMax: {x: 0.92833555, y: 0.7201583}
-  m_AnchoredPosition: {x: -3, y: 0}
+  m_AnchoredPosition: {x: -3.000122, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &582503905
@@ -10772,10 +10772,10 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 1606657234}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.10265436, y: 0.5654697}
-  m_AnchorMax: {x: 0.39095414, y: 0.59458953}
+  m_AnchorMin: {x: 0.109883964, y: 0.5654697}
+  m_AnchorMax: {x: 0.5162909, y: 0.59458953}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 0.00000667572, y: 0}
+  m_SizeDelta: {x: 0.0000076293945, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1205803390
 MonoBehaviour:
@@ -10833,7 +10833,7 @@ MonoBehaviour:
   m_fontSizeMin: 18
   m_fontSizeMax: 72
   m_fontStyle: 0
-  m_HorizontalAlignment: 2
+  m_HorizontalAlignment: 1
   m_VerticalAlignment: 512
   m_textAlignment: 65535
   m_characterSpacing: 0
@@ -11959,10 +11959,10 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 1606657234}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.110781446, y: 0.3387191}
-  m_AnchorMax: {x: 0.83877254, y: 0.41854733}
+  m_AnchorMin: {x: 0.11078322, y: 0.3387191}
+  m_AnchorMax: {x: 0.99834955, y: 0.41854733}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 0, y: 0}
+  m_SizeDelta: {x: 0.0000076293945, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1340388443
 MonoBehaviour:
@@ -11984,7 +11984,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "Because you know that glory isn\u2019t given\u2014it\u2019s earned.\r\n"
+  m_text: "Because you know that glory\nisn\u2019t given\u2014it\u2019s earned.\r\n"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 057fbc9f9e5059841b7cc32dc4f7db80, type: 2}
   m_sharedMaterial: {fileID: 3884514954180796849, guid: 057fbc9f9e5059841b7cc32dc4f7db80, type: 2}
@@ -17023,8 +17023,8 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 3252892436018388226}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.22659941, y: 0.2691523}
-  m_AnchorMax: {x: 0.7893892, y: 0.32767028}
+  m_AnchorMin: {x: 0.0750813, y: 0.2691523}
+  m_AnchorMax: {x: 0.9409073, y: 0.32767028}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
@@ -17048,7 +17048,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Capture race journeys from start to finish.
+  m_text: "Capture each moment \nfrom every race"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 057fbc9f9e5059841b7cc32dc4f7db80, type: 2}
   m_sharedMaterial: {fileID: 3884514954180796849, guid: 057fbc9f9e5059841b7cc32dc4f7db80, type: 2}

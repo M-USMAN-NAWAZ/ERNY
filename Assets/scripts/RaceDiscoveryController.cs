@@ -4,16 +4,19 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.Events;
 using UnityEngine.Networking;
 using UnityEngine.UI;
 
 // RunSignup handles registration; Erny saves the race separately.
-public sealed class RaceDiscoveryController : MonoBehaviour
+public sealed partial class RaceDiscoveryController : MonoBehaviour
 {
     [Serializable] public sealed class SearchFilters
     {
-        public string name, raceType, country, state, zip, radiusMiles, minDistance, maxDistance, unit, fromMonth, toMonth;
+        public string name, raceType, country, state, zip, radiusMiles, minDistance, maxDistance, unit;
+        public DateTime? fromDate, toDate;
+        public DatePrecision fromPrecision, toPrecision;
     }
     [Serializable] public sealed class RaceResult
     {
@@ -37,7 +40,8 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     [SerializeField] private GameObject filtersPanel, resultsPanel;
     [SerializeField] private InputField homeSearch, raceName, resultsSearch, zip, minDistance, maxDistance;
     [SerializeField] private Dropdown state;
-    [SerializeField] private Dropdown raceType, radius, country, fromMonth, toMonth;
+    [SerializeField] private Dropdown raceType, radius, country;
+    [SerializeField, HideInInspector] private Dropdown fromMonth, toMonth;
     [SerializeField, HideInInspector] private bool eventOptionStyleApplied;
     [SerializeField] private Toggle metric;
     [SerializeField] private Button filterButton, closeFilters, startButton, closeResults, editFilters, clearFilters;
@@ -58,11 +62,14 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     private DateTime searchDate;
     private int page = 1;
     private UnityWebRequest activeRequest;
+    private Coroutine searchRoutine, pendingInput;
+    private ScrollRect ResultsScroll => resultsContent.GetComponentInParent<ScrollRect>(true);
     private Sprite distancePill;
     private readonly List<UnityEngine.Object> logoAssets = new List<UnityEngine.Object>();
     private static readonly Color Navy = new Color32(43, 53, 89, 255);
     private static readonly Color Red = new Color32(181, 81, 96, 255);
     private static readonly Color Green = new Color32(143, 170, 111, 255);
+    private const string RadiusPlaceholder = "Distance";
     private eventgetter owner;
     private readonly RaceWebView browser = new RaceWebView();
     private readonly Vector3[] webCorners = new Vector3[4];
@@ -77,7 +84,9 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     private RaceResult selectedRace;
     private Uri raceAddress;
     private bool savingRace, browserAvailable, racePageBound;
-    private Image raceRegisterIcon;
+    private Image raceRegisterIcon, raceRegisterBackground;
+    private Color originalRegisterColor;
+    private Vector3 originalRegisterIconScale;
     private bool originalIconAspect, raceAdded;
 
     public static void EnsureCreated(eventgetter owner)
@@ -145,7 +154,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         c.closeFilters = c.Button("Close filters", f, "X", .91f, .91f, .98f, .975f);
         c.raceName = c.Input("Race Name", f, "Race Name", .075f, .78f, .925f, .87f);
         c.raceType = c.Drop("Race Type", f, new[] { "All Race Types", "5K", "10K", "15K", "Half Marathon", "Marathon", "Trail", "Obstacle", "Fun Run", "Other" }, .075f, .665f, .925f, .755f);
-        c.radius = c.Drop("Radius", f, new[] { "5 Miles", "10 Miles", "25 Miles", "50 Miles", "100 Miles" }, .075f, .55f, .46f, .64f);
+        c.radius = c.Drop("Radius", f, new[] { RadiusPlaceholder, "5 Miles", "10 Miles", "25 Miles", "50 Miles", "100 Miles" }, .075f, .55f, .46f, .64f);
         c.Label("from", f, .465f, .55f, .57f, .64f);
         c.zip = c.Input("Zip Code", f, "Zip Code", .58f, .55f, .925f, .64f);
         c.country = c.Drop("Country", f, new[] { "USA", "Canada", "Mexico" }, .075f, .435f, .46f, .525f);
@@ -172,10 +181,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
             var unitLabel = c.Label("mi / km", toggle.transform, .05f, .05f, .68f, .95f, false, Color.white);
             unitLabel.resizeTextMinSize = 18;
         }
-        var months = new[] { "Month", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
-        c.fromMonth = c.Drop("From Month", f, months, .075f, .205f, .46f, .295f);
         c.Label("to", f, .465f, .205f, .57f, .295f);
-        c.toMonth = c.Drop("To Month", f, months, .58f, .205f, .925f, .295f);
         c.startButton = c.Button("Start Search", f, "START", .35f, .055f, .65f, .16f);
         c.Label("Currently featuring races across North America.", f, .05f, 0, .95f, .048f).resizeTextMinSize = 16;
         c.resultsPanel = Box("Discover Races Results", owner.canv.transform, 0, .1f, 1, 1, new Color32(243, 244, 245, 255));
@@ -210,6 +216,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         c.Label("Distances", c.rowTemplate.transform, .045f, .015f, .955f, .08f).name = "Distances";
         c.rowTemplate.SetActive(false); c.filtersPanel.SetActive(false); c.resultsPanel.SetActive(false);
         c.ApplyEventDropdownStyle(owner.monthh);
+        c.CreateEditableDateFilters();
         c.CurrentFilters = new SearchFilters();
         return c;
     }
@@ -220,12 +227,30 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         bound = true;
         EnsurePagination();
         status.transform.SetAsLastSibling();
+        status.raycastTarget = false;
+        resultsSearch.transform.SetAsLastSibling();
         EnsureStateDropdown();
+        // The result card prefab already carries the project's Roboto Regular asset.
+        var regular = rowTemplate.transform.Find("Name")?.GetComponent<Text>()?.font;
+        if (regular != null) bodyFont = regular;
         ApplyEventDropdownStyle(owner.monthh);
+        BindDateFilters();
+        ApplyBodyFont(transform);
+        EnsureRadiusPlaceholder();
+        foreach (var field in new[] { raceName, zip, minDistance, maxDistance })
+        {
+            if (field.placeholder == null) continue;
+            var color = field.placeholder.color;
+            color.a *= .8f;
+            field.placeholder.color = color;
+        }
+        ApplyBodyFont(resultsPanel.transform);
+        if (racePanel != null) ApplyBodyFont(racePanel.transform);
         country.onValueChanged.AddListener(_ => RefreshStates());
         filterButton.onClick.AddListener(OpenFilters);
         closeFilters.onClick.AddListener(() =>
         {
+            dateCalendar.SetActive(false);
             filtersPanel.SetActive(false);
             if (returnToResults) resultsPanel.SetActive(true);
         });
@@ -235,7 +260,25 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         clearFilters.onClick.AddListener(Clear);
         homeSearch.onSubmit.AddListener(value => QueueSearchInput(homeSearch, value));
         resultsSearch.onSubmit.AddListener(value => QueueSearchInput(resultsSearch, value));
+        resultsSearch.onValueChanged.AddListener(OnResultsSearchChanged);
         CurrentFilters = new SearchFilters();
+    }
+
+    private void ApplyBodyFont(Transform panel)
+    {
+        foreach (var label in panel.GetComponentsInChildren<Text>(true))
+            if (label.font != headingFont) label.font = bodyFont;
+    }
+
+    private void EnsureRadiusPlaceholder()
+    {
+        if (radius.options[0].text != RadiusPlaceholder)
+        {
+            int selected = radius.value;
+            radius.options.Insert(0, new Dropdown.OptionData(RadiusPlaceholder));
+            radius.SetValueWithoutNotify(selected == 0 ? 0 : selected + 1);
+            radius.RefreshShownValue();
+        }
     }
 
     public bool ApplyEventDropdownStyle(Dropdown source)
@@ -243,7 +286,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         if (eventOptionStyleApplied || source == null || source.template == null || source.itemText == null)
             return false;
         var arrow = source.transform.Find("Arrow");
-        foreach (var drop in new[] { raceType, radius, country, state, fromMonth, toMonth })
+        foreach (var drop in new[] { raceType, radius, country, state })
         {
             if (drop == null) continue;
             var caption = drop.captionText;
@@ -308,28 +351,41 @@ public sealed class RaceDiscoveryController : MonoBehaviour
 
     private void OpenFilters()
     {
+        SetDraftDates(CurrentFilters.fromDate, CurrentFilters.toDate, CurrentFilters.fromPrecision, CurrentFilters.toPrecision);
         returnToResults = resultsPanel.activeSelf;
         raceName.SetTextWithoutNotify(returnToResults ? resultsSearch.text : homeSearch.text);
         resultsPanel.SetActive(false);
         filtersPanel.SetActive(true);
     }
 
-    private void QueueSearchInput(InputField input, string value)
+    private void QueueSearchInput(InputField input, string value, bool dismissKeyboard = true)
     {
-        if (!input.wasCanceled) StartCoroutine(SubmitSearchInput(input, value));
+        if (input.wasCanceled) return;
+        if (pendingInput != null) StopCoroutine(pendingInput);
+        pendingInput = StartCoroutine(SubmitSearchInput(input, value, dismissKeyboard));
     }
 
-    private IEnumerator SubmitSearchInput(InputField input, string value)
+    private IEnumerator SubmitSearchInput(InputField input, string value, bool dismissKeyboard)
     {
         // Native keyboard Done fires before InputField finishes its own text and focus updates.
         yield return null;
+        pendingInput = null;
         if (!input.isActiveAndEnabled || input.wasCanceled || input.text != value) yield break;
+        if (dismissKeyboard)
+        {
+            input.DeactivateInputField();
+            var eventSystem = EventSystem.current;
+            if (eventSystem != null && eventSystem.currentSelectedGameObject == input.gameObject)
+                eventSystem.SetSelectedGameObject(null);
+        }
         if (string.IsNullOrWhiteSpace(value))
         {
-            if (input == resultsSearch && searching && !string.IsNullOrEmpty(CurrentFilters?.name))
+            if (input == resultsSearch && ShouldReloadAfterClearing(CurrentFilters.name, value))
             {
                 CancelSearch();
-                SetResults(null);
+                CurrentFilters.name = "";
+                raceName.SetTextWithoutNotify("");
+                StartSearch();
             }
             yield break;
         }
@@ -337,21 +393,35 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         Submit();
     }
 
+    private void OnResultsSearchChanged(string value)
+    {
+        UpdateFilterCount(value);
+        if (ShouldReloadAfterClearing(CurrentFilters.name, value))
+            QueueSearchInput(resultsSearch, value, dismissKeyboard: false);
+    }
+
+    internal static bool ShouldReloadAfterClearing(string appliedSearch, string editedSearch) =>
+        !string.IsNullOrWhiteSpace(appliedSearch) && string.IsNullOrWhiteSpace(editedSearch);
+
+    internal static int CountActiveFilters(SearchFilters filters, string searchText) =>
+        new[] { searchText, filters.raceType, filters.zip, filters.state, filters.minDistance,
+            filters.maxDistance }.Count(value => !string.IsNullOrWhiteSpace(value))
+            + (filters.fromDate.HasValue ? 1 : 0) + (filters.toDate.HasValue ? 1 : 0);
+
+    private void UpdateFilterCount(string searchText) =>
+        filterCount.text = "Filters (" + CountActiveFilters(CurrentFilters, searchText) + ")";
+
     public void Hide()
     {
         CloseRacePage();
         CancelSearch();
+        if (dateCalendar != null) dateCalendar.SetActive(false);
         filtersPanel.SetActive(false); resultsPanel.SetActive(false);
     }
 
     public void Submit()
     {
         CancelSearch();
-        page = 1;
-        searchMatches.Clear();
-        searchIds.Clear();
-        sourcePages = null;
-        searchDate = DateTime.Today;
         if (!ValidDistance(minDistance.text) || !ValidDistance(maxDistance.text))
         { ShowMessage("Please enter valid positive distances."); return; }
         if (float.TryParse(minDistance.text, NumberStyles.Float, CultureInfo.InvariantCulture, out float min)
@@ -363,28 +433,42 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         { ShowMessage("Please enter a valid USA ZIP code."); return; }
         CurrentFilters = new SearchFilters {
             name = raceName.text.Trim(), raceType = raceType.value == 0 ? "" : raceType.captionText.text,
-            radiusMiles = string.IsNullOrWhiteSpace(zip.text) ? "" : radius.captionText.text.Split(' ')[0],
+            radiusMiles = ResolveRadiusMiles(zip.text, radius.options[radius.value].text),
             zip = zip.text.Trim(), country = country.value == 0 ? "US" : country.value == 1 ? "CA" : "MX", state = state.value == 0 ? "" : state.captionText.text,
             minDistance = minDistance.text.Trim(), maxDistance = maxDistance.text.Trim(), unit = metric.isOn ? "km" : "mi",
-            fromMonth = fromMonth.value == 0 ? "" : fromMonth.value.ToString(CultureInfo.InvariantCulture),
-            toMonth = toMonth.value == 0 ? "" : toMonth.value.ToString(CultureInfo.InvariantCulture)
+            fromDate = filtersPanel.activeSelf ? draftFrom : CurrentFilters.fromDate,
+            toDate = filtersPanel.activeSelf ? draftTo : CurrentFilters.toDate,
+            fromPrecision = filtersPanel.activeSelf ? draftFromPrecision : CurrentFilters.fromPrecision,
+            toPrecision = filtersPanel.activeSelf ? draftToPrecision : CurrentFilters.toPrecision
         };
+        StartSearch();
+    }
+
+    internal static string ResolveRadiusMiles(string zipCode, string distanceOption)
+    {
+        if (string.IsNullOrWhiteSpace(zipCode)) return "";
+        var miles = distanceOption?.Split(' ')[0];
+        return int.TryParse(miles, out int value) && value > 0 ? miles : "5";
+    }
+
+    private void StartSearch()
+    {
+        page = 1;
+        searchMatches.Clear();
+        searchIds.Clear();
+        sourcePages = null;
+        searchDate = EventDateParser.Today;
         homeSearch.SetTextWithoutNotify(CurrentFilters.name);
         resultsSearch.SetTextWithoutNotify(CurrentFilters.name);
-        int count = new[] { CurrentFilters.name, CurrentFilters.raceType, CurrentFilters.zip, CurrentFilters.state,
-            CurrentFilters.minDistance, CurrentFilters.maxDistance, CurrentFilters.fromMonth, CurrentFilters.toMonth }
-            .Count(value => !string.IsNullOrEmpty(value));
-        filterCount.text = "Filters (" + count + ")";
+        UpdateFilterCount(CurrentFilters.name);
         filtersPanel.SetActive(false); resultsPanel.SetActive(true);
-        ClearRows();
         nextPage.gameObject.SetActive(false);
         previousPage.gameObject.SetActive(false);
         pageLabel.gameObject.SetActive(false);
-        searching = true;
-        status.text = "Searching races..."; status.gameObject.SetActive(true);
+        BeginLoadingResults();
         if (SearchRequested != null || searchRequested.GetPersistentEventCount() > 0)
         { SearchRequested?.Invoke(CurrentFilters); searchRequested.Invoke(); }
-        else StartCoroutine(SearchRunSignup());
+        else searchRoutine = StartCoroutine(SearchRunSignup());
     }
 
     public void SetResults(IEnumerable<RaceResult> results)
@@ -392,13 +476,9 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         searching = false; ClearRows(); races.Clear();
         races.AddRange(results ?? Enumerable.Empty<RaceResult>());
         bool empty = races.Count == 0;
-        status.text = empty ? "Nothing found" : "";
-        status.gameObject.SetActive(empty);
-        if (empty)
-        {
-            Canvas.ForceUpdateCanvases();
-            return;
-        }
+        ResultsScroll.gameObject.SetActive(!empty);
+        PresentStatus(empty ? "Nothing found" : "");
+        if (empty) return;
         if (resultsContent.rect.width <= 0) Canvas.ForceUpdateCanvases();
         foreach (var race in races)
         {
@@ -416,7 +496,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
             row.SetActive(true);
         }
         Canvas.ForceUpdateCanvases();
-        resultsContent.GetComponentInParent<ScrollRect>().verticalNormalizedPosition = 1;
+        ResultsScroll.verticalNormalizedPosition = 1;
     }
 
     private void StyleResultCard(Transform card, string distances, float cardWidth)
@@ -516,8 +596,14 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         {
             racePageBound = true;
             raceActionsRestingPosition = raceActions.anchoredPosition;
+            raceRegisterBackground = raceRegisterButton.GetComponent<Image>();
+            if (raceRegisterBackground != null) originalRegisterColor = raceRegisterBackground.color;
             raceRegisterIcon = raceRegisterButton.transform.Find("Register")?.GetComponent<Image>();
-            if (raceRegisterIcon != null) originalIconAspect = raceRegisterIcon.preserveAspect;
+            if (raceRegisterIcon != null)
+            {
+                originalIconAspect = raceRegisterIcon.preserveAspect;
+                originalRegisterIconScale = raceRegisterIcon.rectTransform.localScale;
+            }
 #if UNITY_EDITOR
             if (addedRaceIcon == null)
                 addedRaceIcon = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(
@@ -573,6 +659,14 @@ public sealed class RaceDiscoveryController : MonoBehaviour
 
     private void LoadRaceAddress(Uri address)
     {
+        if (Application.internetReachability == NetworkReachability.NotReachable)
+        {
+            browser.Dispose();
+            browserAvailable = false;
+            raceActions.anchoredPosition = raceActionsRestingPosition;
+            browserStatus.text = RaceWebView.OfflineMessage;
+            return;
+        }
         browserAvailable = browser.Open(address.AbsoluteUri);
         browserStatus.text = browserAvailable ? browser.Status : "The embedded browser is unavailable on this platform.";
     }
@@ -592,12 +686,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
 
     private void AddRace()
     {
-        if (savingRace) return;
-        if (raceAdded || eventgetter.HasDiscoveredRace(selectedRace))
-        {
-            owner.screencurenter(1);
-            return;
-        }
+        if (savingRace || selectedRace == null) return;
         SaveRace();
     }
 
@@ -616,6 +705,15 @@ public sealed class RaceDiscoveryController : MonoBehaviour
         {
             raceRegisterIcon.overrideSprite = showRunner ? addedRaceIcon : null;
             raceRegisterIcon.preserveAspect = showRunner || originalIconAspect;
+            raceRegisterIcon.rectTransform.localScale = showRunner
+                ? originalRegisterIconScale * 2.1f : originalRegisterIconScale;
+        }
+        if (raceRegisterBackground != null)
+        {
+            var color = originalRegisterColor;
+            // Keep the Image enabled as the button's raycast target.
+            if (showRunner) color.a = 0f;
+            raceRegisterBackground.color = color;
         }
         if (raceAction != null) raceAction.text = added ? "Added" : "Add";
     }
@@ -624,14 +722,25 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     {
         savingRace = true;
         confirmRegistration.interactable = false;
-        confirmationStatus.text = "Saving race...";
-        owner.SaveDiscoveredRace(selectedRace, error => {
-            savingRace = false;
-            confirmRegistration.interactable = true;
+        confirmationStatus.text = raceAdded ? "Opening race..." : "Saving race...";
+        owner.OpenOrSaveDiscoveredRace(selectedRace, error => {
+            FinishRaceSave();
             if (error == null) SetRaceAdded(true);
             else if (confirmation.activeSelf) confirmationStatus.text = error;
             else if (racePanel.activeInHierarchy) ShowSaveError(error);
+        }, () => {
+            FinishRaceSave();
+            if (!racePanel.activeInHierarchy) return;
+            // Native web views can sit above Unity's popup and paywall.
+            CloseRacePage();
+            owner.ShowOpenRaceLimitPopup();
         });
+    }
+
+    private void FinishRaceSave()
+    {
+        savingRace = false;
+        confirmRegistration.interactable = true;
     }
 
     private void RaceBack()
@@ -661,7 +770,23 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     public void ShowMessage(string message)
     {
         searching = false; resultsPanel.SetActive(true); filtersPanel.SetActive(false);
-        status.text = message; status.gameObject.SetActive(true);
+        PresentStatus(message);
+    }
+
+    private void PresentStatus(string message)
+    {
+        // Re-enable the label with its new text so it cannot keep the old mesh.
+        status.gameObject.SetActive(false);
+        status.text = message;
+        status.gameObject.SetActive(message.Length > 0);
+    }
+
+    private void BeginLoadingResults()
+    {
+        ClearRows();
+        ResultsScroll.gameObject.SetActive(false);
+        searching = true;
+        PresentStatus("Searching races...");
     }
 
     public void Clear()
@@ -672,7 +797,10 @@ public sealed class RaceDiscoveryController : MonoBehaviour
             input.DeactivateInputField();
             input.SetTextWithoutNotify("");
         }
-        raceType.value = radius.value = fromMonth.value = toMonth.value = 0;
+        raceType.value = radius.value = 0;
+        SetDraftDates(null, null);
+        CurrentFilters.fromDate = CurrentFilters.toDate = null;
+        CurrentFilters.fromPrecision = CurrentFilters.toPrecision = DatePrecision.Day;
         country.SetValueWithoutNotify(0);
         RefreshStates();
         metric.isOn = false; Submit();
@@ -718,15 +846,19 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     private void ChangePage(int delta)
     {
         if (searching || page + delta < 1) return;
-        CancelSearch(); page += delta; ClearRows(); searching = true;
-        status.text = "Searching races..."; status.gameObject.SetActive(true);
-        StartCoroutine(SearchRunSignup());
+        CancelSearch();
+        page += delta;
+        BeginLoadingResults();
+        searchRoutine = StartCoroutine(SearchRunSignup());
     }
     private IEnumerator SearchRunSignup()
     {
         List<string> firstUrls;
         try { firstUrls = RunSignupRaceSearch.BuildUrls(CurrentFilters, 1, searchDate); }
         catch (ArgumentException e) { ShowMessage(e.Message); yield break; }
+        DateTime? from = CurrentFilters.fromDate.HasValue || CurrentFilters.toDate.HasValue
+            ? RunSignupRaceSearch.SearchStart(CurrentFilters, searchDate) : null;
+        var to = RunSignupRaceSearch.SearchEnd(CurrentFilters);
         sourcePages ??= Enumerable.Repeat(1, firstUrls.Count).ToArray();
         int pageEnd = page * ResultsPerPage;
         double deadline = Time.realtimeSinceStartupAsDouble + 12;
@@ -755,7 +887,7 @@ public sealed class RaceDiscoveryController : MonoBehaviour
                     if (!completed || request.result != UnityWebRequest.Result.Success) continue;
                     try
                     {
-                        var batch = RunSignupRaceSearch.Parse(request.downloadHandler.text, out int rawCount);
+                        var batch = RunSignupRaceSearch.Parse(request.downloadHandler.text, out int rawCount, from, to);
                         sourcePages[i] = rawCount >= RunSignupRaceSearch.PageSize ? upstreamPage + 1 : 0;
                         advanced = true;
                         foreach (var race in batch)
@@ -807,7 +939,9 @@ public sealed class RaceDiscoveryController : MonoBehaviour
     {
         var request = activeRequest; activeRequest = null;
         if (request != null) request.Abort();
-        StopAllCoroutines();
+        if (pendingInput != null) StopCoroutine(pendingInput);
+        if (searchRoutine != null) StopCoroutine(searchRoutine);
+        pendingInput = searchRoutine = null;
         searching = false;
     }
     private void OnDisable() { CloseRacePage(); CancelSearch(); }

@@ -39,7 +39,7 @@ public class FutureEventCountdown : MonoBehaviour
     {
         if (!hasValidDate)
         {
-            countdownRoot.SetActive(false);
+            SetCountdownVisible(false);
             eventOpenButton.interactable = canOpenWhenReady;
             return;
         }
@@ -47,11 +47,20 @@ public class FutureEventCountdown : MonoBehaviour
         int daysLeft = (eventDate.Date - EventDateParser.Today).Days;
         bool isFuture = daysLeft > 0;
 
-        countdownRoot.SetActive(isFuture && !deleteVisible);
+        SetCountdownVisible(isFuture && !deleteVisible);
         eventOpenButton.interactable = canOpenWhenReady;
 
         if (isFuture)
             countdownText.text = daysLeft.ToString();
+    }
+
+    private void SetCountdownVisible(bool visible)
+    {
+        if (countdownRoot.activeSelf == visible)
+            return;
+
+        countdownRoot.SetActive(visible);
+        GetComponent<MyEventData>()?.RefreshRaceTitleLayout();
     }
 
     private IEnumerator RefreshAtMidnight()

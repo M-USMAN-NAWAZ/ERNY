@@ -11,6 +11,9 @@ public HorizontalLayoutGroup layoutGroup;
 
     public ScrollRect ss;
     public Text eventname;
+    [SerializeField] private RectTransform raceListCountdown;
+    private float raceListMinimumHeight;
+    private float raceTitleMinimumHeight;
     //public GameObject messageContainer;
     public bool checkdel;
     public GameObject delete;
@@ -149,6 +152,7 @@ public HorizontalLayoutGroup layoutGroup;
 
             GetComponent<FutureEventCountdown>()
                 ?.SetDeleteVisible(checkdel);
+            RefreshRaceTitleLayout();
         }
 
     }
@@ -270,7 +274,7 @@ public HorizontalLayoutGroup layoutGroup;
         GameObject obj = GameObject.Find("eventlist");
         eventdatetoshow = myeventclass.eventDate;
         myeventclass.eventName.ToLower();
-        eventname.text = myeventclass.eventName;
+        SetRaceListTitle(myeventclass.eventName);
 
 
         currentext = myeventclass.eventName.Split(char.Parse(" "));
@@ -301,6 +305,41 @@ public HorizontalLayoutGroup layoutGroup;
 
         StartCoroutine(refresh());
     }
+    public void SetRaceListTitle(string title)
+    {
+        eventname.text = title ?? string.Empty;
+        if (raceListCountdown == null)
+            return;
+
+        if (raceListMinimumHeight == 0f)
+        {
+            raceListMinimumHeight = ((RectTransform)transform).rect.height;
+            raceTitleMinimumHeight = eventname.rectTransform.rect.height;
+        }
+        RefreshRaceTitleLayout();
+    }
+
+    internal void RefreshRaceTitleLayout()
+    {
+        if (raceListCountdown == null || raceListMinimumHeight <= 0f)
+            return;
+
+        var title = eventname.rectTransform;
+        Vector2 right = title.anchorMax;
+        right.x = raceListCountdown.gameObject.activeSelf ? raceListCountdown.anchorMin.x :
+            delete != null && delete.activeSelf ? ((RectTransform)delete.transform).anchorMin.x :
+            raceListCountdown.anchorMax.x;
+        title.anchorMax = right;
+        title.offsetMax = new Vector2(-20f, title.offsetMax.y);
+
+        float titleHeight = Mathf.Max(raceTitleMinimumHeight, Mathf.Ceil(eventname.preferredHeight));
+        title.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, titleHeight);
+        ((RectTransform)transform).SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,
+            raceListMinimumHeight + titleHeight - raceTitleMinimumHeight);
+        if (transform.parent is RectTransform list)
+            LayoutRebuilder.MarkLayoutForRebuild(list);
+    }
+
     IEnumerator refresh()
     {
         //messageContainer.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;

@@ -3,12 +3,14 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-public sealed class CalendarEventRow : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+public sealed class CalendarEventRow : MonoBehaviour, ILayoutElement, IBeginDragHandler, IDragHandler, IEndDragHandler
 {
     [SerializeField] private GameObject divider;
     [SerializeField] private Button deleteButton;
     [SerializeField] private RectTransform title;
     private ScrollRect scroll;
+    private Text titleText;
+    private bool swipeEnabled;
     private bool horizontal;
     private bool dragging;
     private RectTransform row;
@@ -19,16 +21,33 @@ public sealed class CalendarEventRow : MonoBehaviour, IBeginDragHandler, IDragHa
 
     public void Initialize(bool manual, bool canDelete, Action delete)
     {
-        divider.SetActive(true);
-        enabled = manual;
-        GetComponent<Image>().raycastTarget = manual;
+        divider?.SetActive(true);
+        swipeEnabled = manual && deleteButton != null;
+        if (GetComponent<Image>() is Image hitArea)
+            hitArea.raycastTarget = swipeEnabled;
         scroll = GetComponentInParent<ScrollRect>();
         row = (RectTransform)transform;
         type = transform.Find("Type").GetComponent<RectTransform>();
+        if (title == null) title = (RectTransform)transform.Find("Title");
         titleOffset = title.offsetMax;
+        if (deleteButton == null) return;
         deleteButton.interactable = canDelete;
         deleteButton.onClick.AddListener(() => delete());
         ShowDelete(false);
+    }
+
+    public float minWidth => -1f;
+    public float preferredWidth => -1f;
+    public float flexibleWidth => -1f;
+    public float minHeight => -1f;
+    public float preferredHeight => titleText == null ? -1f :
+        Mathf.Ceil(titleText.preferredHeight - title.sizeDelta.y);
+    public float flexibleHeight => -1f;
+    public int layoutPriority => 1;
+    public void CalculateLayoutInputHorizontal() { }
+    public void CalculateLayoutInputVertical()
+    {
+        if (titleText == null && title != null) titleText = title.GetComponent<Text>();
     }
 
     private void ShowDelete(bool visible)
@@ -39,6 +58,7 @@ public sealed class CalendarEventRow : MonoBehaviour, IBeginDragHandler, IDragHa
         float width = ((RectTransform)deleteButton.transform).rect.width;
         title.offsetMax = titleOffset - new Vector2(visible ? width + 8f : 0f, 0f);
         SetOffset(offset);
+        LayoutRebuilder.MarkLayoutForRebuild(row);
     }
 
     private void SetOffset(float offset)
@@ -60,7 +80,7 @@ public sealed class CalendarEventRow : MonoBehaviour, IBeginDragHandler, IDragHa
 
     public void OnBeginDrag(PointerEventData data)
     {
-        horizontal = Mathf.Abs(data.delta.x) > Mathf.Abs(data.delta.y);
+        horizontal = swipeEnabled && Mathf.Abs(data.delta.x) > Mathf.Abs(data.delta.y);
         dragging = horizontal;
         dragStartOffset = visualOffset;
         if (!horizontal && scroll != null)
