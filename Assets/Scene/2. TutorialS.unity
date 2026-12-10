@@ -17048,7 +17048,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "Capture each moment \nfrom every race"
+  m_text: "Capture each moment \nfrom every race."
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 057fbc9f9e5059841b7cc32dc4f7db80, type: 2}
   m_sharedMaterial: {fileID: 3884514954180796849, guid: 057fbc9f9e5059841b7cc32dc4f7db80, type: 2}
