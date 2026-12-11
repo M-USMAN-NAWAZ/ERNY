@@ -19,6 +19,52 @@ public class EventGalleryPicker : MonoBehaviour
 
     [Header("Popup")]
     [SerializeField] private GameObject sourcePopup;
+    [SerializeField] private Sprite packetFilesIcon;
+    [SerializeField] private RuntimeAnimatorController packetPopupController;
+
+    internal GameObject CreatePacketSourcePopup(Action<EventPacketPicker.Source> pick, Action close)
+    {
+        if (sourcePopup == null || packetFilesIcon == null) return null;
+        var popup = Instantiate(sourcePopup, sourcePopup.transform.parent, false);
+        popup.name = "Packet Upload Sources";
+        if (packetPopupController != null && popup.transform.Find("Image") is RectTransform sheet)
+        {
+            // The Gallery clip animates Image to y = 0. Keep the Packet sheet's original resting position.
+            var host = (RectTransform)new GameObject("Gallery popup animation", typeof(RectTransform)).transform;
+            host.SetParent(popup.transform, false);
+            host.anchorMin = Vector2.zero;
+            host.anchorMax = Vector2.one;
+            var position = sheet.anchoredPosition;
+            host.offsetMin = host.offsetMax = Vector2.up * position.y;
+            sheet.SetParent(host, false);
+            sheet.anchoredPosition = new Vector2(position.x, 0f);
+            host.gameObject.AddComponent<Animator>().runtimeAnimatorController = packetPopupController;
+        }
+        foreach (var button in popup.GetComponentsInChildren<Button>(true))
+        {
+            string action = button.onClick.GetPersistentEventCount() > 0
+                ? button.onClick.GetPersistentMethodName(0) : null;
+            button.onClick = new Button.ButtonClickedEvent();
+            if (button.gameObject == popup)
+            {
+                button.onClick.AddListener(() => close());
+                continue;
+            }
+
+            var source = action == nameof(CaptureFromCamera) ? EventPacketPicker.Source.Camera
+                : action == nameof(PickFromGallery) ? EventPacketPicker.Source.Gallery
+                : EventPacketPicker.Source.Files;
+            button.name = source.ToString();
+            if (source == EventPacketPicker.Source.Files)
+            {
+                button.image.sprite = packetFilesIcon;
+                button.image.preserveAspect = true;
+            }
+            button.onClick.AddListener(() => pick(source));
+        }
+        popup.SetActive(false);
+        return popup;
+    }
 
     [Header("Image Row")]
     [SerializeField] private RectTransform imageRow;

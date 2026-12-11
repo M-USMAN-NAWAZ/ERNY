@@ -1398,6 +1398,7 @@ public class updataeven : MonoBehaviour
             }
 
             StartCoroutine(delaybadges()); // 
+            PRracerecord.instance?.senddata();
             loader.SetActive(false);
             // eventgetter.currentscreen = 1;
            eventgetter.eventhandler = 2;

@@ -4,7 +4,9 @@ using UnityEngine.UI;
 public class GalleryPreviewPanel : MonoBehaviour
 {
     [SerializeField] private Image previewImage;
+    [SerializeField] private Sprite packetCloseIcon;
     internal Image PreviewImage => previewImage;
+    internal Sprite PacketCloseIcon => packetCloseIcon;
 
     private Sprite runtimeSprite;
 

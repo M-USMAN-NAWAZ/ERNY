@@ -245,6 +245,8 @@ public class eventgetter : MonoBehaviour
 
     public void ChangeHalfPayWallTextFormUpdate()
     {
+        // Search results are drawn over the paywall.
+        RaceDiscoveryController.Instance?.Hide();
         halfPayWallHeadingText.text =
             "Oh no, you hit the wall! <color=#F7C85A>Go Pro today</color> to capture <u>all</u> your races.";
     }
@@ -3754,6 +3756,7 @@ public static int checkappopened;
             }
             EventGalleryPicker.Instance?.ResetImages();
 
+            PRracerecord.instance?.senddata();
             eventno();
             badges.instance.badgecount();
             currentscreen = 1;

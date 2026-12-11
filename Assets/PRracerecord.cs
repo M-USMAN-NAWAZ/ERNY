@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -16,20 +17,8 @@ public class PRracerecord : MonoBehaviour
 {
     public List<GameObject> allEvents = new List<GameObject>();
 
-    public List<eventdata2send> K5 = new List<eventdata2send>();
-    public List<eventdata2send> K10 = new List<eventdata2send>();
-    public List<eventdata2send> K15 = new List<eventdata2send>();
-    public List<eventdata2send> K13 = new List<eventdata2send>();
-    public List<eventdata2send> K26 = new List<eventdata2send>();
-    public List<eventdata2send> M10 = new List<eventdata2send>();
+    private int recordsRequestVersion;
 
-    public bool k5Done = false;
-    public bool k10Done = false;
-    public bool k15Done = false;
-    public bool k13Done = false;
-    public bool k26Done = false;
-    public bool M10Done = false;
-     
     public static PRracerecord instance;
     public string baseurl;
 
@@ -116,7 +105,7 @@ public class PRracerecord : MonoBehaviour
         public DateTime updatedAt { get; set; }
         public int __v { get; set; }
         public int value { get; set; }
-        public int timevalue { get; set; }
+        public long timevalue { get; set; }
         public string showdistance { get; set; }
 
     }
@@ -146,12 +135,6 @@ public class PRracerecord : MonoBehaviour
 
     public void senddata()
     {
-        RectTransform cre;
-        cre = originalrecordsize.GetComponent<RectTransform>();
-        //  cre.sizeDelta = new Vector2(cre.sizeDelta.x, cre.sizeDelta.y);
-        recordsize.GetComponent<RectTransform>().sizeDelta = new Vector2(cre.sizeDelta.x,190);
-        recordsize.gameObject.GetComponent<LayoutElement>().preferredHeight = 190;
-        Debug.Log("chcek scroll size: "+ recordsize.gameObject.GetComponent<LayoutElement>().preferredHeight);
         EVENtreciver getdata = new EVENtreciver();
         getdata.id = apigetter.id;
         Debug.Log(apigetter.id);
@@ -163,426 +146,94 @@ public class PRracerecord : MonoBehaviour
     int b;
     string[] textsplit;
     string[] textsplit2;
-    IEnumerator getevetdata2(string url, string bodyJsonString)
+    private IEnumerator getevetdata2(string url, string bodyJsonString)
     {
 
-        var request = new UnityWebRequest(url, "POST");
+        int version = ++recordsRequestVersion;
+        using var request = new UnityWebRequest(url, "POST");
         request.SetRequestHeader("Authorization", "Bearer " + apigetter.jwt);
-        byte[] bodyRaw = Encoding.UTF8.GetBytes(bodyJsonString);
-        //  Debug.Log("value: " + bodyJsonString);
-        //    request.uploadHandler = (UploadHandler)new UploadHandlerRaw(bodyRaw);
-        request.downloadHandler = (DownloadHandler)new DownloadHandlerBuffer();
-
         request.SetRequestHeader("Content-Type", "application/json");
+        request.downloadHandler = new DownloadHandlerBuffer();
         yield return request.SendWebRequest();
-        Debug.Log("Status Code: " + request.responseCode);
+        if (version != recordsRequestVersion || request.result != UnityWebRequest.Result.Success)
+            yield break;
 
-        Debug.Log("get data" + request.downloadHandler.text);
+        Root snapshot;
+        try
+        {
+            snapshot = Newtonsoft.Json.JsonConvert.DeserializeObject<Root>(request.downloadHandler.text);
+        }
+        catch (Newtonsoft.Json.JsonException)
+        {
+            yield break;
+        }
+        if (snapshot?.success != true || snapshot.response == null) yield break;
 
-       
-        int check = 0;
         reacerecords.Clear();
-        mydata.Clear();
+        reacerecords.AddRange(snapshot.response.Where(race => race != null));
+        mydata = SelectProfileRecords(reacerecords, EventDateParser.Today);
         kmdata.Clear();
-        profilescroll.content.sizeDelta = originalscroll.content.sizeDelta;
         milesdata.Clear();
-        Root myDeserializedClass = Newtonsoft.Json.JsonConvert.DeserializeObject<Root>(request.downloadHandler.text);
-     
-        for (int i = 0; i < myDeserializedClass.response.Count; i++)
+        profilescroll.content.sizeDelta = originalscroll.content.sizeDelta;
+        recordsize.sizeDelta = new Vector2(originalrecordsize.sizeDelta.x, 190f);
+        recordsize.GetComponent<LayoutElement>().preferredHeight = 190f;
+        foreach (Transform record in recordspawn)
         {
-           
-            Root test = new Root();
-            test = myDeserializedClass;
-
-           
-
-
-            var entry = test.response[i];
-            reacerecords.Add(entry);
-            string importUrl = entry.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url;
-            if (RunSignupRaceSearch.IsUnfinishedImport(importUrl, entry.time, entry.eventDate))
-                continue;
-            check += 1;
-
-
-            Debug.Log("replacev  "+ test.response[i].eventName);
-            mydata.Add(entry);
-
-            Debug.Log("mydata[i].distance.istance is "+mydata.Count);
-
-            if (test.response[i].distance.istance == "00.00.00")
-            {
-                string temp = "00.00.00";
-                textsplit = temp.Split(char.Parse("."));
-            }
-            else
-            {
-                textsplit = test.response[i].distance.istance.Split(char.Parse("."));
-            }
-
-
-
-            string distance = textsplit[0] + textsplit[1] + textsplit[2];
-
-            bool mile = false;
-            if (test.response[i].distance.unit == "mi")
-            {
-                mile = true;
-            }
-            else
-            {
-                mile = false;
-            }
-
-            switch (test.response[i].eventType)
-            {
-                case "COMBO":
-
-
-                    if (mile && textsplit[1] == "10")
-                    {
-                        
-                    }
-                    else if (!mile && textsplit[1] == "16")
-                    {
-                        
-                    }
-                    else
-                    {
-                        if(check <= 0)
-                        {
-                            mydata.Remove(test.response[i]);
-                        }
-                        else
-                        {
-                            check -= 1;
-                            mydata.Remove(test.response[i]);
-                        }
-                    }
-
-
-                    break;
-
-                case "OBSTACLE":
-
-
-                    if (mile && textsplit[1] == "10")
-                    {
-                        
-                    }
-                    else if (!mile && textsplit[1] == "16")
-                    {
-                       
-                    }
-                    else
-                    {
-                        if (check <= 0)
-                        {
-                            mydata.Remove(test.response[i]);
-                        }
-                        else
-                        {
-                            check -= 1;
-                            mydata.Remove(test.response[i]);
-                        }
-                    }
-
-                    break;
-
-                case "FUN RUN":
-
-
-                    if (mile && textsplit[1] == "10")
-                    {
-                        
-                    }
-                    else if (!mile && textsplit[1] == "16")
-                    {
-                        
-                    }
-                    else
-                    {
-                        if (check <= 0)
-                        {
-                            mydata.Remove(test.response[i]);
-                        }
-                        else
-                        {
-                            check -= 1;
-                            mydata.Remove(test.response[i]);
-                        }
-                    }
-
-                    break;
-
-                case "OTHER":
-
-
-                    if (mile && textsplit[1] == "10")
-                    {
-                        
-                    }
-                    else if (!mile && textsplit[1] == "16")
-                    {
-                       
-                    }
-                    else
-                    {
-                        if (check <= 0)
-                        {
-                            mydata.Remove(test.response[i]);
-                        }
-                        else
-                        {
-                            check -= 1;
-                            mydata.Remove(test.response[i]);
-                        }
-                    }
-
-                    break;
-
-
-
-            }
-
-
-            for (int l = 0; l < recordspawn.childCount; l++)
-                {
-
-                    Destroy(recordspawn.GetChild(l).gameObject);
-                    instantiatedObjs.Remove(recordspawn.GetChild(l).gameObject);
-
-                }
-
-            
-            /*
-
-
-
-                  textsplit = myDeserializedClass.response[i].distance.istance.Split(char.Parse("."));
-                  string distance = textsplit[0] + textsplit[1] + textsplit[2];
-                  b = Convert.ToInt16(distance);
-
-                  for (int j = i; j < myDeserializedClass.response.Count; j++)
-                  {
-
-
-                      textsplit = myDeserializedClass.response[j].distance.istance.Split(char.Parse("."));
-                      string distancee = textsplit[0] + textsplit[1] + textsplit[2];
-                      int bb = Convert.ToInt16(distancee);
-                      Debug.Log("replace: "+bb);
-                      textsplit = myDeserializedClass.response[i].distance.istance.Split(char.Parse("."));
-                      string distance3 = textsplit[0] + textsplit[1] + textsplit[2];
-                      b = Convert.ToInt16(distance3);
-                      if (myDeserializedClass.response[j].personarecord == "yes")
-                      {
-                          int count = 0;
-                          if (b == bb)
-                          {
-
-
-                              textsplit = myDeserializedClass.response[i].time.Split(char.Parse(":"));
-
-                              string time = textsplit[0] + textsplit[1] + textsplit[2];
-                              int t = Convert.ToInt16(time);
-
-
-
-                              textsplit = myDeserializedClass.response[j].time.Split(char.Parse(":"));
-
-                              string time2 = textsplit[0] + textsplit[1] + textsplit[2];
-                              int t2 = Convert.ToInt16(time2);
-
-                              if (t > t2)
-                              {
-                                  count += 1;
-                                  Debug.Log("to be replace data: " + t + " " + t2 + "name: " + myDeserializedClass.response[i].eventName);
-                                  myDeserializedClass.response.RemoveAt(i);
-                                  myDeserializedClass.response[i] = myDeserializedClass.response[j];
-                                  textsplit = myDeserializedClass.response[i].distance.istance.Split(char.Parse("."));
-                                  string distance4 = textsplit[0] + textsplit[1] + textsplit[2];
-                                  b = Convert.ToInt16(distance4);
-                                  Debug.Log("to be replace change:  " + myDeserializedClass.response[i].eventName);
-                                  mydata.Add(myDeserializedClass.response[i]);
-                                  Debug.Log("to be replace added:  " + myDeserializedClass.response[i].eventName + " count: " + mydata.Count);
-
-                              }
-                          }
-                          if (b > bb)
-                          {
-
-                              myDeserializedClass.response[i] = null;
-
-                              myDeserializedClass.response[i] = myDeserializedClass.response[j];
-                              Debug.Log("replace data: " + myDeserializedClass.response[i].distance.istance);
-
-
-
-                          }
-
-
-                              if (count == 1)
-                              {
-                                  mydata.Insert(mydata.Count - 1, myDeserializedClass.response[i]);
-                                  Debug.Log("to be replace insert:  " + myDeserializedClass.response[i].eventName + " count: " + mydata.Count);
-                              }
-                              else
-                              {
-
-                                  mydata.Add(myDeserializedClass.response[i]);
-                                  Debug.Log("to be replace added:  " + myDeserializedClass.response[i].eventName + " count: " + mydata.Count);
-
-                              }
-
-
-
-
-
-
-                      }
-
-
-                      if (j == myDeserializedClass.response.Count - 1)
-                      {
-
-
-
-                      }
-
-
-
-
-
-
-
-
-
-                  }*/
-            /*  if (checksize == 0)
-              {
-                  if (myDeserializedClass.response.Count > 3)
-                  {
-                      int c = myDeserializedClass.response.Count;// - 3;
-
-                      Eventscrol.content.sizeDelta = new Vector2(eventscroll.content.sizeDelta.x, singleitemsize.y * c);
-                      if (c > 9)
-                      {
-                          Eventscrol.content.sizeDelta += new Vector2(eventscroll.content.sizeDelta.x, singleitemsize.y * 3);
-                      }
-                  }
-                  Debug.Log("yaho " + singleitemsize.y);
-                  checksize = 1;
-            */
+            record.gameObject.SetActive(false);
+            Destroy(record.gameObject);
         }
+        instantiatedObjs.Clear();
+        rewardCount = 0;
 
-       
-
-        if (check == 0)
-        {
-            if (check == 0)
-            {
-                for (int l = 0; l < recordspawn.childCount; l++)
-                {
-
-                    Destroy(recordspawn.GetChild(l).gameObject);
-                    instantiatedObjs.Remove(recordspawn.GetChild(l).gameObject);
-
-                }
-                Instantiate(firstrecord, recordspawn);
-                instantiatedObjs.Add(firstrecord);
-
-            }
-            /*
-                        GameObject obj = Instantiate(recordata, recordspawn);
-                        obj.GetComponent<MyEventData>().recorddata.text = myDeserializedClass.response[i].distance.istance + "         " + myDeserializedClass.response[i].time;
-                        obj.GetComponent<MyEventData>().myeventclass = new MyEventData.MyEvent();
-                        obj.GetComponent<MyEventData>().myeventclass.links = new List<MyEventData.Link>();
-                        obj.GetComponent<MyEventData>().myeventclass.journal = new MyEventData.Journal();
-                        obj.GetComponent<MyEventData>().myeventclass.distance = new MyEventData.Distance();
-                        obj.GetComponent<MyEventData>().myeventclass.goals = new List<MyEventData.Goal>();
-                        obj.GetComponent<MyEventData>().myeventclass.result = new MyEventData.Result();
-                        obj.GetComponent<MyEventData>().myeventclass.position = myDeserializedClass.response[i].position;
-
-                        obj.GetComponent<MyEventData>().myeventclass.totalpeople = myDeserializedClass.response[i].totalpeople;
-                        obj.GetComponent<MyEventData>().myeventclass.eventType = myDeserializedClass.response[i].eventType;
-                        obj.GetComponent<MyEventData>().myeventclass.id = myDeserializedClass.response[i]._id;
-
-                        obj.GetComponent<MyEventData>().myeventclass.city = myDeserializedClass.response[i].city;
-                        obj.GetComponent<MyEventData>().myeventclass.race = myDeserializedClass.response[i].race;
-                        obj.GetComponent<MyEventData>().myeventclass.result.myGender = myDeserializedClass.response[i].result.myGender;
-                        obj.GetComponent<MyEventData>().myeventclass.result.myAgeGroup = myDeserializedClass.response[i].result.myAgeGroup;
-                        obj.GetComponent<MyEventData>().myeventclass.result.totalGender = myDeserializedClass.response[i].result.totalGender;
-                        obj.GetComponent<MyEventData>().myeventclass.result.totalAgeGroup = myDeserializedClass.response[i].result.totalAgeGroup;
-
-
-
-                        obj.GetComponent<MyEventData>().myeventclass.eventName = myDeserializedClass.response[i].eventName;
-                        obj.GetComponent<MyEventData>().myeventclass.eventDate = myDeserializedClass.response[i].eventDate;
-                        obj.GetComponent<MyEventData>().myeventclass.victoryCity = myDeserializedClass.response[i].victoryCity;
-                        obj.GetComponent<MyEventData>().myeventclass.time = myDeserializedClass.response[i].time;
-                        obj.GetComponent<MyEventData>().myeventclass.distance.istance = myDeserializedClass.response[i].distance.istance;
-                        obj.GetComponent<MyEventData>().myeventclass.personarecord = myDeserializedClass.response[i].personarecord;
-                        obj.GetComponent<MyEventData>().myeventclass.distance.unit = myDeserializedClass.response[i].distance.unit;
-
-
-                        obj.GetComponent<MyEventData>().myeventclass.@virtual = myDeserializedClass.response[i].@virtual;
-                        if (myDeserializedClass.response[i].image != "")
-                        {
-                            Debug.Log("image captured");
-                            obj.GetComponent<MyEventData>().myeventclass.image = myDeserializedClass.response[i].image;
-                        }
-                        obj.GetComponent<MyEventData>().myeventclass.theme = myDeserializedClass.response[i].theme;
-                        if (myDeserializedClass.response[i].links != null)
-                        {
-                            for (int k = 0; k < myDeserializedClass.response[i].links.Count; k++)
-                            {
-                                MyEventData.Link X = new MyEventData.Link();
-                                X.title = myDeserializedClass.response[i].links[k].title;
-                                X.url = myDeserializedClass.response[i].links[k].url;
-                                obj.GetComponent<MyEventData>().myeventclass.links.Add(X);
-                            }
-                        }
-                        if (myDeserializedClass.response[i].goals != null)
-                        {
-                            Debug.Log("goals recieve: " + myDeserializedClass.response[i].goals.Count);
-                            for (int k = 0; k < myDeserializedClass.response[i].goals.Count; k++)
-                            {
-                                MyEventData.Goal X = new MyEventData.Goal();
-                                X.achieved = myDeserializedClass.response[i].goals[k].achieved;
-                                X.goal = myDeserializedClass.response[i].goals[k].goal;
-                                obj.GetComponent<MyEventData>().myeventclass.goals.Add(X);
-                            }
-                        }
-
-
-                        obj.GetComponent<MyEventData>().myeventclass.journal.pre = myDeserializedClass.response[i].journal.pre;
-                        obj.GetComponent<MyEventData>().myeventclass.journal.post = myDeserializedClass.response[i].journal.post;
-                        obj.GetComponent<MyEventData>().myeventclass.journal.Next = myDeserializedClass.response[i].journal.Next;
-                        obj.GetComponent<MyEventData>().myeventclass.journal.Notes = myDeserializedClass.response[i].journal.Notes;
-                        obj.GetComponent<MyEventData>().myeventclass.journal.race = myDeserializedClass.response[i].journal.race;
-
-
-
-
-                        obj.GetComponent<MyEventData>().myeventclass.achivement = myDeserializedClass.response[i].achivement;
-                        obj.GetComponent<MyEventData>().myeventclass.user = myDeserializedClass.response[i].user;
-                        obj.GetComponent<MyEventData>().myeventclass.createdAt = myDeserializedClass.response[i].createdAt;
-                        obj.GetComponent<MyEventData>().myeventclass.updatedAt = myDeserializedClass.response[i].updatedAt;
-                        obj.GetComponent<MyEventData>().myeventclass.__v = myDeserializedClass.response[i].__v;
-
-                        */
-           
-        }
-        else if (mydata.Count == 0)
-        {
-            Instantiate(firstrecord, recordspawn);
-            instantiatedObjs.Add(firstrecord);
-        }
+        if (mydata.Count == 0)
+            instantiatedObjs.Add(Instantiate(firstrecord, recordspawn));
         else
-        {
             shwodata();
+    }
+
+    internal static List<eventdata2send> SelectProfileRecords(IEnumerable<eventdata2send> races, DateTime today)
+    {
+        var fastestByMedal = new Dictionary<int, eventdata2send>();
+        foreach (var race in races)
+        {
+            if (race == null || !EventDateParser.TryParse(race.eventDate, out var date) || date > today.Date)
+                continue;
+
+            int medal = ProfileMedalIndex(race);
+            var parts = race.time?.Split(':');
+            if (medal < 0 || parts?.Length != 3 ||
+                !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int hours) ||
+                !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minutes) || minutes > 59 ||
+                !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out int seconds) || seconds > 59)
+                continue;
+
+            long elapsed = hours * 3600L + minutes * 60 + seconds;
+            if (elapsed <= 0 || (fastestByMedal.TryGetValue(medal, out var fastest) && elapsed >= fastest.timevalue))
+                continue;
+
+            race.timevalue = elapsed;
+            fastestByMedal[medal] = race;
         }
-    } 
+
+        return fastestByMedal.Values.ToList();
+    }
+
+    private static int ProfileMedalIndex(eventdata2send race)
+    {
+        var distance = race.distance?.istance?.Split('.');
+        if (distance?.Length != 3) return -1;
+        return race.eventType switch
+        {
+            "5K" => 0,
+            "10K" => 1,
+            "15K" => 2,
+            "HALFATHON" => 3,
+            "MARATHON" => 4,
+            "COMBO" or "OBSTACLE" or "FUN RUN" or "OTHER"
+                when distance[1] == (race.distance.unit == "mi" ? "10" : "16") => 5,
+            _ => -1
+        };
+    }
 
     List<eventdata2send> sortdata = new List<eventdata2send>();
 
@@ -2401,188 +2052,16 @@ public class PRracerecord : MonoBehaviour
                   }
               }*/
 
-            //if (rewardCount < 7)
-            //{
-
             GameObject obj = Instantiate(recordata, recordspawn);
-
             instantiatedObjs.Add(obj);
-            
+            rewardCount++;
 
-
-            rewardCount += 1;
-            //Debug.LogError("mydata.Count: " + mydata.Count);
-            //Debug.LogError("rewardCount: " + rewardCount);
-
-            tempdistance = mydata[i].distance.istance;
-            textsplit = mydata[i].distance.istance.Split(char.Parse("."));
-            string distance = textsplit[0] + textsplit[1] + textsplit[2];
-
-            bool mile = false;
-            if (mydata[i].distance.unit == "mi")
-            {
-                mile = true;
-            }
-            else
-            {
-                mile = false;
-            }
-
-            switch (mydata[i].eventType)
-            {
-
-                case "5K":
-
-                    obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[0];
-
-                    K5.Add(mydata[i]);
-
-                    break;
-
-                case "10K":
-
-                    obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[1];
-                    K10.Add(mydata[i]);
-
-                    break;
-
-                case "15K":
-
-                    obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[2];
-                    K15.Add(mydata[i]);
-
-                    break;
-
-                case "HALFATHON":
-
-                    obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[3];
-                    K13.Add(mydata[i]);
-
-                    break;
-
-                case "MARATHON":
-
-                    obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[4];
-                    K26.Add(mydata[i]);
-
-                    break;
-
-                case "COMBO":
-
-                    M10.Add(mydata[i]);
-
-                    if (mile && textsplit[1] == "10")
-                    {
-                        obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[5];
-                    }
-                    else if(!mile && textsplit[1] == "16")
-                    {
-                        obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[5];
-                    }
-                    else
-                    {
-                        Destroy(obj);
-                        instantiatedObjs.Remove(obj);
-                    }
-                        
-
-                    break;
-
-                case "OBSTACLE":
-
-                    M10.Add(mydata[i]);
-
-                    if (mile && textsplit[1] == "10")
-                    {
-                        obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[5];
-                    }
-                    else if (!mile && textsplit[1] == "16")
-                    {
-                        obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[5];
-                    }
-                    else
-                    {
-                        Destroy(obj);
-                        instantiatedObjs.Remove(obj);
-                    }
-
-                    break;
-
-                case "FUN RUN":
-
-                    M10.Add(mydata[i]);
-
-                    if (mile && textsplit[1] == "10")
-                    {
-                        obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[5];
-                    }
-                    else if (!mile && textsplit[1] == "16")
-                    {
-                        obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[5];
-                    }
-                    else
-                    {
-                        Destroy(obj);
-                        instantiatedObjs.Remove(obj);
-                    }
-
-                    break;
-
-                case "OTHER":
-
-                    M10.Add(mydata[i]);
-
-                    if (mile && textsplit[1] == "10")
-                    {
-                        obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[5];
-                    }
-                    else if (!mile && textsplit[1] == "16")
-                    {
-                        obj.GetComponent<MyEventData>().rewardImage.sprite = recordimages[5];
-                    }
-                    else
-                    {
-                        Destroy(obj);
-                        instantiatedObjs.Remove(obj);
-                    }
-
-                    break;
-
-
-
-            }
-
-           
-
-
-            foreach (eventdata2send go in mydata)
-            {
-                textsplit = go.time.Split(':');
-
-
-                if (textsplit[0] == "00")
-                {
-                    textsplit[0] = "0";
-                }
-
-                go.time = string.Join(":", textsplit);
-
-                string timee = textsplit[0] + textsplit[1] + textsplit[2];
-            
-                b = Convert.ToInt32(timee);
-                mydata[i].timevalue = b;
-
-                Debug.Log("The time We Wanted to see" + mydata[i].time);
-            }
-
-
-            //Debug.Log("length: " + mydata[i].showdistance.Length +" " + mydata[i].showdistance);
-            obj.GetComponent<MyEventData>().recorddata.text = mydata[i].showdistance + " ";
-            obj.GetComponent<MyEventData>().recordtime.text = mydata[i].time;
-
-
-
-
+            var card = obj.GetComponent<MyEventData>();
+            var race = mydata[i];
+            card.rewardImage.sprite = recordimages[ProfileMedalIndex(race)];
+            card.recorddata.text = race.showdistance + " ";
+            card.recordtime.text = race.time.StartsWith("00:", StringComparison.Ordinal)
+                ? race.time.Substring(1) : race.time;
 
             obj.GetComponent<MyEventData>().myeventclass = new MyEventData.MyEvent();
             obj.GetComponent<MyEventData>().myeventclass.links = new List<MyEventData.Link>();
@@ -2672,236 +2151,17 @@ public class PRracerecord : MonoBehaviour
             obj.GetComponent<MyEventData>().myeventclass.updatedAt = mydata[i].updatedAt;
             obj.GetComponent<MyEventData>().myeventclass.__v = mydata[i].__v;
 
-            //K5.Sort((x, y) => x.time.CompareTo(y.time));
-
-            //K10.Sort((x, y) => x.time.CompareTo(y.time));
-
-            //K15.Sort((x, y) => x.time.CompareTo(y.time));
-
-            //K13.Sort((x, y) => x.time.CompareTo(y.time));
-
-            //K26.Sort((x, y) => x.time.CompareTo(y.time));
-
-            //M10.Sort((x, y) => x.time.CompareTo(y.time));
-
-            //M10.Sort((x, y) => x.time.CompareTo(y.time));
-
-            //M10.Sort((x, y) => x.time.CompareTo(y.time));
-
-            //M10.Sort((x, y) => x.time.CompareTo(y.time));
-
-
-            //allEvents.Clear();
-
-            //allEvents.AddRange(K5);
-            //allEvents.AddRange(K10);
-            //allEvents.AddRange(K15);
-            //allEvents.AddRange(K13);
-            //allEvents.AddRange(K26);
-            //allEvents.AddRange(M10);
-
-            ////allEvents.Sort((x, y) => x.timevalue.CompareTo(y.timevalue));
-
-            //foreach (var item in K5)
-            //{
-            //    Debug.Log("items are" + item.time);
-            //}
-
-            //if (i + 1 < mydata.Count)
-            //{
-            //    if (mydata[i].value == mydata[i + 1].value)
-            //    {
-            //        if (mydata[i].timevalue > mydata[i + 1].timevalue)
-            //        {
-            //            Debug.Log("obj: " + obj + " is being destroyed and time is " + mydata[i].timevalue);
-            //            Destroy(obj);
-            //            instantiatedObjs.Remove(obj);
-            //            //obj.SetActive(false);
-
-            //        }
-            //        if (mydata[i].timevalue == mydata[i + 1].timevalue)
-            //        {
-            //            Debug.Log("obj: " + obj + " is being destroyed and time is " + mydata[i].timevalue);
-            //            Destroy(obj);
-            //            instantiatedObjs.Remove(obj);
-            //            //obj.SetActive(false);
-            //        }
-
-            //    }
-            //    if (i > 0)
-            //    {
-            //        if (mydata[i].value == mydata[i - 1].value)
-            //        {
-            //            if (mydata[i].timevalue > mydata[i - 1].timevalue)
-            //            {
-            //                Debug.Log("obj: " + obj + " is being destroyed and time is " + mydata[i - 1].timevalue);
-            //                Destroy(obj);
-            //                instantiatedObjs.Remove(obj);
-            //                //obj.SetActive(false);
-            //            }
-            //        }
-            //    }
-            //}
-            //else
-            //{
-            //    if (i > 0)
-            //    {
-            //        if (mydata[i].value == mydata[i - 1].value)
-            //        {
-            //            if (mydata[i].timevalue > mydata[i - 1].timevalue)
-            //            {
-            //                Debug.Log("obj: " + obj + " is being destroyed and time is " + mydata[i].timevalue);
-            //                Destroy(obj);
-            //                instantiatedObjs.Remove(obj);
-            //                //obj.SetActive(false);
-            //            }
-            //        }
-            //    }
-            //}
         }
 
-        int a = instantiatedObjs.Count;
-
-        
-      
-
-     
-
-        Invoke("delay",0f);
-
-        K5.Sort((x, y) => x.time.CompareTo(y.time));
-
-        K10.Sort((x, y) => x.time.CompareTo(y.time));
-
-        K15.Sort((x, y) => x.time.CompareTo(y.time));
-
-        K13.Sort((x, y) => x.time.CompareTo(y.time));
-
-        K26.Sort((x, y) => x.time.CompareTo(y.time));
-
-        M10.Sort((x, y) => x.time.CompareTo(y.time));
-
-        for (int i = 0; i < instantiatedObjs.Count; i++)
-        {
-            instantiatedObjs[i].gameObject.SetActive(false);
-
-        }
-
-
-        for (int j = 0; j < instantiatedObjs.Count; j++)
-        {
-            if (!k5Done)
-            {
-                if (K5.Count > 0)
-                {
-                    for (int i = 0; i < K5.Count; i++)
-                    {
-
-
-                        if (instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text == K5[0].time && instantiatedObjs[j].GetComponent<MyEventData>().rewardImage.sprite == recordimages[0])
-                        {
-                            Debug.Log("iten 0 of 5K is:" + instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text);
-                            instantiatedObjs[j].gameObject.SetActive(true);
-                            k5Done = true;
-                        }
-
-                    }
-                }
-            }
-            if (!k10Done)
-            {
-                if (K10.Count > 0)
-                {
-                    for (int i = 0; i < K10.Count; i++)
-                    {
-
-
-                        if (instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text == K10[0].time && instantiatedObjs[j].GetComponent<MyEventData>().rewardImage.sprite == recordimages[1])
-                        {
-                            Debug.Log("iten 0 of 10K is:" + instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text);
-                            instantiatedObjs[j].gameObject.SetActive(true);
-                            k10Done = true;
-                        }
-                    }
-                }
-            }
-            if (!k15Done)
-            {
-                if (K15.Count > 0)
-                {
-                    for (int i = 0; i < K15.Count; i++)
-                    {
-
-
-                        if (instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text == K15[0].time && instantiatedObjs[j].GetComponent<MyEventData>().rewardImage.sprite == recordimages[2])
-                        {
-                            Debug.Log("iten 0 of 15K is:" + instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text);
-                            instantiatedObjs[j].gameObject.SetActive(true);
-                            k15Done = true;
-                        }
-                    }
-                }
-            }
-            if (!k13Done)
-            {
-                if (K13.Count > 0)
-                {
-                    for (int i = 0; i < K13.Count; i++)
-                    {
-
-
-                        if (instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text == K13[0].time && instantiatedObjs[j].GetComponent<MyEventData>().rewardImage.sprite == recordimages[3])
-                        {
-                            Debug.Log("iten 0 of 13K is:" + instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text);
-                            instantiatedObjs[j].gameObject.SetActive(true);
-                            k13Done = true;
-                        }
-                    }
-                }
-            }
-            if (!k26Done)
-            {
-                if (K26.Count > 0)
-                {
-                    for (int i = 0; i < K26.Count; i++)
-                    {
-
-
-                        if (instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text == K26[0].time && instantiatedObjs[j].GetComponent<MyEventData>().rewardImage.sprite == recordimages[4])
-                        {
-                            Debug.Log("iten 0 of 26K is:" + instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text);
-                            instantiatedObjs[j].gameObject.SetActive(true);
-                            k26Done = true;
-                        }
-                    }
-                }
-            }
-            if (!M10Done)
-            {
-                if (M10.Count > 0)
-                {
-                    for (int i = 0; i < M10.Count; i++)
-                    {
-
-
-                        if (instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text == M10[0].time && instantiatedObjs[j].GetComponent<MyEventData>().rewardImage.sprite == recordimages[5])
-                        {
-                            Debug.Log("iten 0 of M10 is:" + instantiatedObjs[j].GetComponent<MyEventData>().recordtime.text);
-                            instantiatedObjs[j].gameObject.SetActive(true);
-                            k10Done = true;
-                        }
-                    }
-                }
-            }
-        }
+        delay();
         eventgetter.instance.ReserProfileScroller();
-}
+    }
 
     public void delay()
     {
         Debug.Log("logger: " + recordspawn.childCount + " " + kmdata.Count);
 
-        for (int i = 1; i < recordspawn.childCount; i++)
+        for (int i = 1; i < instantiatedObjs.Count; i++)
         {
             RectTransform cre;
             cre = recordsize.GetComponent<RectTransform>();
@@ -2915,15 +2175,15 @@ public class PRracerecord : MonoBehaviour
             //  profilescroll.content.gameObject.GetComponent<RectTransform>().sizeDelta = new Vector2(profilescroll.content.gameObject.GetComponent<RectTransform>().sizeDelta.x, recordsize.gameObject.GetComponent<LayoutElement>().preferredHeight);
         }
 
-        for (int i = 0; i < recordspawn.childCount; i++)
+        foreach (var record in instantiatedObjs)
         {
             if (keptdistance == 0)
             {
-                kmdata.Add(recordspawn.GetChild(i).GetComponent<MyEventData>().recorddata.text);
+                kmdata.Add(record.GetComponent<MyEventData>().recorddata.text);
             }
             else
             {
-                milesdata.Add(recordspawn.GetChild(i).GetComponent<MyEventData>().recorddata.text); 
+                milesdata.Add(record.GetComponent<MyEventData>().recorddata.text);
             
             
             }

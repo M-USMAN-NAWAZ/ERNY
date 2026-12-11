@@ -44,6 +44,7 @@ public sealed class EventPacketPanel : MonoBehaviour
     private int selected = -1, deleteSlot = -1, revision;
     private bool loadNeeded, busy, controlsBound;
     private GameObject uploadLoaderTemplate, uploadLoader;
+    private GameObject sourcePopup;
     private RectTransform deleteMask;
     private float hideDeleteAt;
 
@@ -284,7 +285,7 @@ public sealed class EventPacketPanel : MonoBehaviour
 
     private void SetExpanded(bool expanded)
     {
-        if (!expanded) HideDeleteButton();
+        if (!expanded) { DismissSourcePopup(); HideDeleteButton(); }
         packetBody.gameObject.SetActive(expanded);
         var root = (RectTransform)transform;
         float height = headerHeight;
@@ -392,6 +393,7 @@ public sealed class EventPacketPanel : MonoBehaviour
         if (eventId != id)
         {
             revision++;
+            DismissSourcePopup();
             HideDeleteButton();
             StopAllCoroutines();
             HideUploadLoader();
@@ -415,6 +417,7 @@ public sealed class EventPacketPanel : MonoBehaviour
     private void OnDisable()
     {
         revision++;
+        DismissSourcePopup();
         HideDeleteButton();
         HideUploadLoader();
         busy = false;
@@ -439,7 +442,7 @@ public sealed class EventPacketPanel : MonoBehaviour
         var header = Rect("Packet header", transform, 0, .89f, 1, 1);
         header.gameObject.AddComponent<Image>().color = new Color32(247, 197, 88, 255);
         Label(header, "PACKET", size, 0, 0, 1, 1);
-        var hint = Label(transform, mode == Mode.Card ? "Tap to open. Hold to delete." : "Tap to open or add. Hold to delete.",
+        var hint = Label(transform, mode == Mode.Card ? "Tap to open. Hold to delete." : "Tap an icon to upload a document.",
             mode == Mode.Card ? size * 2 / 3 : 60, .04f, .80f, .96f, .88f);
         if (mode != Mode.Card) hint.resizeTextForBestFit = false;
 
@@ -531,23 +534,51 @@ public sealed class EventPacketPanel : MonoBehaviour
         Refresh();
         if (mode == Mode.Edit && Retry.TryGetValue(RetryKey, out var queued) && queued.TryGetValue(field, out var pending))
             Run("POST", field, pending, null);
-        else Pick();
+        else OpenSourcePopup();
     }
 
-    private void Pick()
+    private void OpenSourcePopup()
     {
-        if (busy || selected < 0) return;
         if (ApiRequestGenerator.guestlogin != 0 || string.IsNullOrEmpty(apigetter.jwt))
         {
             status.text = "Sign in on staging to add race documents.";
             Refresh();
             return;
         }
+        if (sourcePopup == null && EventGalleryPicker.Instance != null)
+            sourcePopup = EventGalleryPicker.Instance.CreatePacketSourcePopup(Pick, DismissSourcePopup);
+        if (sourcePopup == null)
+        {
+            Pick(EventPacketPicker.Source.Files);
+            return;
+        }
+        sourcePopup.transform.SetAsLastSibling();
+        sourcePopup.SetActive(true);
+        var animator = sourcePopup.GetComponentInChildren<Animator>();
+        if (animator != null)
+        {
+            animator.Play("eventcampopup", 0, 0f);
+            animator.Update(0f);
+        }
+    }
+
+    private void DismissSourcePopup()
+    {
+        if (sourcePopup == null || !sourcePopup.activeSelf) return;
+        sourcePopup.SetActive(false);
+        selected = -1;
+        Refresh();
+    }
+
+    private void Pick(EventPacketPicker.Source source)
+    {
+        if (busy || selected < 0) return;
+        if (sourcePopup != null) sourcePopup.SetActive(false);
         int stamp = revision;
         string field = Fields[selected];
         busy = true;
         Refresh();
-        EventPacketPicker.Pick((path, error) =>
+        EventPacketPicker.Pick(source, (path, error) =>
         {
             if (this == null || stamp != revision)
             {
@@ -742,6 +773,7 @@ public sealed class EventPacketPanel : MonoBehaviour
 
     internal void ClearDraft()
     {
+        DismissSourcePopup();
         HideDeleteButton();
         foreach (var path in draft.Values) EventPacketPicker.Release(path);
         draft.Clear();
@@ -752,6 +784,7 @@ public sealed class EventPacketPanel : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (sourcePopup != null) Destroy(sourcePopup);
         foreach (var path in draft.Values) EventPacketPicker.Release(path);
     }
 

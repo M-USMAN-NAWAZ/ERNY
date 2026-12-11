@@ -16,6 +16,9 @@ internal sealed class EventPacketPreview : MonoBehaviour
     private string workFolder, sourcePath;
     private const long PageCacheLimit = 64L * 1024 * 1024;
     private const float PageGap = 24f;
+    private const float HeaderHeight = 168f;
+    private const float FooterHeight = 96f;
+    private static readonly Rect FullPage = new Rect(0f, 0f, 1f, 1f);
     private Text message, pageNumber;
     private int pageCount;
     private RectTransform viewport, content;
@@ -26,6 +29,7 @@ internal sealed class EventPacketPreview : MonoBehaviour
     private float pinchDistance;
     private Camera touchCamera;
     private Vector2 viewportSize;
+    private Rect safeArea;
     private readonly Dictionary<int, RawImage> renderedPages = new Dictionary<int, RawImage>();
     private readonly HashSet<int> failedPages = new HashSet<int>();
     private readonly List<int> stalePages = new List<int>();
@@ -45,17 +49,27 @@ internal sealed class EventPacketPreview : MonoBehaviour
             .FirstOrDefault(panel => panel.GetComponent<EventPacketPreview>() == null);
         if (gallery == null) return;
 
-        var panel = Instantiate(gallery, gallery.transform.parent, false);
+        var canvas = gallery.GetComponentInParent<Canvas>(true).rootCanvas;
+        var panel = Instantiate(gallery, canvas.transform, false);
         panel.name = "Packet Document Preview";
         panel.transform.SetAsLastSibling();
-        // The Gallery overlay extends past the screen; the document viewport must not.
-        StretchWidth((RectTransform)panel.transform);
+        var bounds = (RectTransform)panel.transform;
+        bounds.anchorMin = Vector2.zero;
+        bounds.anchorMax = Vector2.one;
+        bounds.offsetMin = bounds.offsetMax = Vector2.zero;
+        var backdrop = panel.GetComponent<Image>();
+        backdrop.sprite = null;
+        backdrop.color = new Color32(34, 34, 34, 255);
+        panel.GetComponent<Button>().enabled = false;
+        panel.PreviewImage.enabled = false;
         var viewer = panel.gameObject.AddComponent<EventPacketPreview>();
         current = viewer;
         viewer.preview = panel;
         viewer.message = viewer.Label("Opening document...", font, .16f, .42f, .84f, .58f);
         viewer.pageNumber = viewer.Label("", font, .36f, .055f, .64f, .125f);
         viewer.pageNumber.gameObject.SetActive(false);
+        viewer.AddCloseButton(font);
+        viewer.UpdateSafeArea();
         panel.gameObject.SetActive(true);
         viewer.StartCoroutine(viewer.Load(address, localPath));
     }
@@ -133,7 +147,7 @@ internal sealed class EventPacketPreview : MonoBehaviour
             pageCount = pages;
             TrimPageCache(workFolder, output);
         }
-        loaded(pages > 0 ? ReadImage(output) : null);
+        loaded(pages > 0 ? ReadImage(output, keepReadable: true) : null);
     }
 
     private IEnumerator ScrollPdf()
@@ -146,11 +160,10 @@ internal sealed class EventPacketPreview : MonoBehaviour
             message.text = "Couldn't preview this PDF.";
             yield break;
         }
-        ShowDocument(firstPage);
+        ShowDocument(firstPage, PdfPageUv(firstPage));
 
         while (true)
         {
-            LayoutPages();
             float top = content.anchoredPosition.y;
             int first = PageAt(pageOffsets, top), last = PageAt(pageOffsets, top + viewport.rect.height);
             int nearFirst = Mathf.Max(0, first - 1), nearLast = Mathf.Min(pageCount - 1, last + 2);
@@ -174,7 +187,7 @@ internal sealed class EventPacketPreview : MonoBehaviour
 
             Texture2D image = null;
             yield return RenderPage(nextPage, page => image = page);
-            if (image != null) AddPage(nextPage, image);
+            if (image != null) AddPage(nextPage, image, PdfPageUv(image));
             else failedPages.Add(nextPage);
         }
     }
@@ -182,7 +195,7 @@ internal sealed class EventPacketPreview : MonoBehaviour
     private static Texture2D ReadCachedPage(string path)
     {
         if (!File.Exists(path)) return null;
-        var image = ReadImage(path);
+        var image = ReadImage(path, keepReadable: true);
         if (image == null) return null;
         try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
         catch (IOException) { }
@@ -223,34 +236,62 @@ internal sealed class EventPacketPreview : MonoBehaviour
         return -1;
     }
 
-    private static void StretchWidth(RectTransform rect)
+    private void AddCloseButton(Font font)
     {
-        rect.anchorMin = new Vector2(0f, rect.anchorMin.y);
-        rect.anchorMax = new Vector2(1f, rect.anchorMax.y);
-        rect.offsetMin = new Vector2(0f, rect.offsetMin.y);
-        rect.offsetMax = new Vector2(0f, rect.offsetMax.y);
+        var close = new GameObject("Close Packet Preview", typeof(RectTransform), typeof(Image), typeof(Button));
+        close.layer = gameObject.layer;
+        var rect = (RectTransform)close.transform;
+        rect.SetParent(preview.PreviewImage.rectTransform, false);
+        rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = new Vector2(HeaderHeight, HeaderHeight);
+        close.GetComponent<Image>().color = Color.clear;
+        var button = close.GetComponent<Button>();
+        button.onClick.AddListener(preview.ClosePreview);
+
+        if (preview.PacketCloseIcon == null)
+        {
+            Label("X", font, 0f, 0f, 1f, 1f).rectTransform.SetParent(rect, false);
+            return;
+        }
+
+        var icon = new GameObject("Close Icon", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        icon.gameObject.layer = gameObject.layer;
+        icon.rectTransform.SetParent(rect, false);
+        icon.rectTransform.anchorMin = new Vector2(.16f, .16f);
+        icon.rectTransform.anchorMax = new Vector2(.84f, .84f);
+        icon.rectTransform.offsetMin = icon.rectTransform.offsetMax = Vector2.zero;
+        icon.sprite = preview.PacketCloseIcon;
+        icon.preserveAspect = true;
+        icon.raycastTarget = false;
+        button.targetGraphic = icon;
+    }
+
+    private void UpdateSafeArea()
+    {
+        var area = Screen.safeArea;
+        if (area == safeArea) return;
+        safeArea = area;
+        var screen = new Vector2(Screen.width, Screen.height);
+        var frame = preview.PreviewImage.rectTransform;
+        frame.anchorMin = new Vector2(area.xMin / screen.x, area.yMin / screen.y);
+        frame.anchorMax = new Vector2(area.xMax / screen.x, area.yMax / screen.y);
+        frame.offsetMin = frame.offsetMax = Vector2.zero;
     }
 
     private void BuildScroller()
     {
-        var image = preview.PreviewImage;
-        image.enabled = false;
-        var frame = image.rectTransform;
-        const float lowerBy = .04f;
-        frame.anchorMin -= Vector2.up * lowerBy;
-        frame.anchorMax -= Vector2.up * lowerBy;
-        StretchWidth(frame);
+        var frame = preview.PreviewImage.rectTransform;
         var area = new GameObject("Document Scroll Area", typeof(RectTransform), typeof(Image), typeof(RectMask2D),
-            typeof(ScrollRect), typeof(Button));
+            typeof(ScrollRect));
         area.layer = gameObject.layer;
         viewport = (RectTransform)area.transform;
-        viewport.SetParent(image.rectTransform, false);
-        viewport.anchorMin = new Vector2(0f, pageCount > 1 ? .08f : 0f);
+        viewport.SetParent(frame, false);
+        viewport.anchorMin = Vector2.zero;
         viewport.anchorMax = Vector2.one;
-        viewport.offsetMin = viewport.offsetMax = Vector2.zero;
+        viewport.offsetMin = new Vector2(0f, pageCount > 1 ? FooterHeight : 0f);
+        viewport.offsetMax = new Vector2(0f, -HeaderHeight);
         area.GetComponent<Image>().color = Color.clear;
-        // Let the scroller consume clicks without invoking the Gallery backdrop's Close action.
-        area.GetComponent<Button>().transition = Selectable.Transition.None;
         content = (RectTransform)new GameObject("Document Pages", typeof(RectTransform)).transform;
         content.SetParent(viewport, false);
         content.anchorMin = Vector2.up;
@@ -266,14 +307,17 @@ internal sealed class EventPacketPreview : MonoBehaviour
         touchCamera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
         pageNumber.rectTransform.SetParent(frame, false);
         pageNumber.rectTransform.anchorMin = new Vector2(.38f, 0f);
-        pageNumber.rectTransform.anchorMax = new Vector2(.62f, .08f);
-        pageNumber.rectTransform.offsetMin = pageNumber.rectTransform.offsetMax = Vector2.zero;
+        pageNumber.rectTransform.anchorMax = new Vector2(.62f, 0f);
+        pageNumber.rectTransform.offsetMin = Vector2.zero;
+        pageNumber.rectTransform.offsetMax = new Vector2(0f, FooterHeight);
         Canvas.ForceUpdateCanvases();
     }
 
     private void Update()
     {
+        UpdateSafeArea();
         if (scroller == null) return;
+        LayoutPages();
         int touches = Input.touchCount;
         if (touches != 2)
         {
@@ -348,9 +392,9 @@ internal sealed class EventPacketPreview : MonoBehaviour
 
     private float PageAspect(int index) => pageAspects[index] > 0f ? pageAspects[index] : firstPageAspect;
 
-    private void AddPage(int index, Texture2D image)
+    private void AddPage(int index, Texture2D image, Rect uv)
     {
-        float aspect = image.height / (float)image.width;
+        float aspect = image.height * uv.height / (image.width * uv.width);
         bool reflow = PageAspect(index) != aspect;
         pageAspects[index] = aspect;
         if (reflow) LayoutPages(reflow: true);
@@ -360,6 +404,7 @@ internal sealed class EventPacketPreview : MonoBehaviour
         page.transform.SetParent(content, false);
         var raw = page.GetComponent<RawImage>();
         raw.texture = image;
+        raw.uvRect = uv;
         raw.raycastTarget = false;
         renderedPages.Add(index, raw);
         PlacePage(index, raw);
@@ -374,12 +419,45 @@ internal sealed class EventPacketPreview : MonoBehaviour
         rect.sizeDelta = new Vector2(pageWidth, pageWidth * PageAspect(index));
     }
 
-    private static Texture2D ReadImage(string path)
+    private static Rect PdfPageUv(Texture2D image)
+    {
+        int width = image.width, height = image.height;
+        Rect uv = FindPdfContent(image.GetPixels32(), width, height);
+        image.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+        return uv;
+    }
+
+    private static Rect FindPdfContent(Color32[] pixels, int width, int height)
+    {
+        int left = width, bottom = height, right = -1, top = -1;
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            var pixel = pixels[y * width + x];
+            if (pixel.r == 255 && pixel.g == 255 && pixel.b == 255) continue;
+            left = Math.Min(left, x);
+            right = Math.Max(right, x);
+            bottom = Math.Min(bottom, y);
+            top = Math.Max(top, y);
+        }
+        if (right < 0) return FullPage;
+
+        // Keep a small margin and cap the enlargement for pages with very little content.
+        int xPadding = Mathf.Max(1, width / 100), yPadding = Mathf.Max(1, height / 100);
+        int xMin = Mathf.Max(0, Mathf.Min(left - xPadding, width / 4));
+        int yMin = Mathf.Max(0, Mathf.Min(bottom - yPadding, height / 4));
+        int xMax = Mathf.Min(width, Mathf.Max(right + 1 + xPadding, width - width / 4));
+        int yMax = Mathf.Min(height, Mathf.Max(top + 1 + yPadding, height - height / 4));
+        return Rect.MinMaxRect(xMin / (float)width, yMin / (float)height,
+            xMax / (float)width, yMax / (float)height);
+    }
+
+    private static Texture2D ReadImage(string path, bool keepReadable = false)
     {
         var image = new Texture2D(2, 2, TextureFormat.RGBA32, false);
         try
         {
-            if (image.LoadImage(File.ReadAllBytes(path), markNonReadable: true)) return image;
+            if (image.LoadImage(File.ReadAllBytes(path), markNonReadable: !keepReadable)) return image;
         }
         catch (IOException) { }
         Destroy(image);
@@ -391,18 +469,18 @@ internal sealed class EventPacketPreview : MonoBehaviour
         var image = ReadImage(path);
         if (image == null) return false;
         pageCount = 1;
-        ShowDocument(image);
+        ShowDocument(image, FullPage);
         return true;
     }
 
-    private void ShowDocument(Texture2D firstPage)
+    private void ShowDocument(Texture2D firstPage, Rect uv)
     {
-        firstPageAspect = firstPage.height / (float)firstPage.width;
+        firstPageAspect = firstPage.height * uv.height / (firstPage.width * uv.width);
         pageAspects = new float[pageCount];
         pageOffsets = new float[pageCount + 1];
         BuildScroller();
         LayoutPages();
-        AddPage(0, firstPage);
+        AddPage(0, firstPage, uv);
         pageNumber.gameObject.SetActive(pageCount > 1);
         message.gameObject.SetActive(false);
     }
