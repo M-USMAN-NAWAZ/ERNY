@@ -71,6 +71,7 @@ public sealed partial class RaceDiscoveryController : MonoBehaviour
     private static readonly Color Green = new Color32(143, 170, 111, 255);
     private const string RadiusPlaceholder = "Distance";
     private eventgetter owner;
+    private GameObject listSpinner;
     private readonly RaceWebView browser = new RaceWebView();
     private readonly Vector3[] webCorners = new Vector3[4];
     [SerializeField] private GameObject racePanel, confirmation;
@@ -473,7 +474,7 @@ public sealed partial class RaceDiscoveryController : MonoBehaviour
 
     public void SetResults(IEnumerable<RaceResult> results)
     {
-        searching = false; ClearRows(); races.Clear();
+        searching = false; SetLoader(false); ClearRows(); races.Clear();
         races.AddRange(results ?? Enumerable.Empty<RaceResult>());
         bool empty = races.Count == 0;
         ResultsScroll.gameObject.SetActive(!empty);
@@ -769,7 +770,7 @@ public sealed partial class RaceDiscoveryController : MonoBehaviour
 
     public void ShowMessage(string message)
     {
-        searching = false; resultsPanel.SetActive(true); filtersPanel.SetActive(false);
+        searching = false; SetLoader(false); resultsPanel.SetActive(true); filtersPanel.SetActive(false);
         PresentStatus(message);
     }
 
@@ -786,7 +787,15 @@ public sealed partial class RaceDiscoveryController : MonoBehaviour
         ClearRows();
         ResultsScroll.gameObject.SetActive(false);
         searching = true;
-        PresentStatus("Searching races...");
+        SetLoader(true);
+        PresentStatus(listSpinner != null ? "" : "Searching races...");
+    }
+
+    private void SetLoader(bool visible)
+    {
+        if (listSpinner == null && visible && owner != null)
+            listSpinner = owner.CreateListSpinner((RectTransform)ResultsScroll.transform);
+        if (listSpinner != null) listSpinner.SetActive(visible);
     }
 
     public void Clear()
@@ -943,6 +952,7 @@ public sealed partial class RaceDiscoveryController : MonoBehaviour
         if (searchRoutine != null) StopCoroutine(searchRoutine);
         pendingInput = searchRoutine = null;
         searching = false;
+        SetLoader(false);
     }
     private void OnDisable() { CloseRacePage(); CancelSearch(); }
     private void OnDestroy()

@@ -4182,10 +4182,37 @@ public static int checkappopened;
     }
 
 
+    // Copies only the wheel from the shared loader (no dark backdrop), centred over the given list area.
+    // It is a sibling of the area so it still shows while the area itself is hidden.
+    internal GameObject CreateListSpinner(RectTransform area)
+    {
+        var source = loadingscreen != null ? loadingscreen.transform.Find("loaderscreen/loading/Circle half rotating fading 6") : null;
+        if (source == null || area == null || area.parent == null) return null;
+        var holder = (RectTransform)new GameObject("List loading spinner", typeof(RectTransform)).transform;
+        holder.SetParent(area.parent, false);
+        holder.anchorMin = area.anchorMin; holder.anchorMax = area.anchorMax; holder.pivot = area.pivot;
+        holder.offsetMin = area.offsetMin; holder.offsetMax = area.offsetMax;
+        var wheel = (RectTransform)Instantiate(source.gameObject, holder, false).transform;
+        wheel.anchorMin = new Vector2(.39f, .5f); wheel.anchorMax = new Vector2(.61f, .5f);
+        wheel.pivot = new Vector2(.5f, .5f); wheel.anchoredPosition = Vector2.zero; wheel.sizeDelta = Vector2.zero;
+        var fitter = wheel.gameObject.AddComponent<AspectRatioFitter>();
+        fitter.aspectMode = AspectRatioFitter.AspectMode.WidthControlsHeight; fitter.aspectRatio = 1;
+        holder.gameObject.SetActive(false);
+        return holder.gameObject;
+    }
+
+    private GameObject raceListSpinner;
+    private void SetRaceListSpinner(bool visible)
+    {
+        if (raceListSpinner == null && visible && eventscroll != null)
+            raceListSpinner = CreateListSpinner((RectTransform)eventscroll.transform);
+        if (raceListSpinner != null) raceListSpinner.SetActive(visible);
+    }
+
     IEnumerator getevetdata2(string url, string bodyJsonString)
     {
         eventscroll.verticalNormalizedPosition = 1f;
-        loader.SetActive(true);
+        SetRaceListSpinner(true);
         var request = new UnityWebRequest(url, "POST");
         request.SetRequestHeader("Authorization", "Bearer " + apigetter.jwt);
         byte[] bodyRaw = Encoding.UTF8.GetBytes(bodyJsonString);
@@ -4195,13 +4222,13 @@ public static int checkappopened;
 
         request.SetRequestHeader("Content-Type", "application/json");
         yield return request.SendWebRequest();
+        SetRaceListSpinner(false);
         Debug.Log("Status Code: " + request.responseCode);
 
         Debug.Log("get eventdata" + request.downloadHandler.text);
         Root myDeserializedClass = Newtonsoft.Json.JsonConvert.DeserializeObject<Root>(request.downloadHandler.text);
         Debug.Log(myDeserializedClass.response.Count);
 
-        loader.SetActive(false);
         for (int i = 0; i < myDeserializedClass.response.Count; i++)
         {
             for (int z = 0; z < eventalbum.Length; z++)

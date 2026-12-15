@@ -732,6 +732,7 @@ MonoBehaviour:
   p1: {fileID: 1116897603108018048}
   p2: {fileID: 8082075227504992129}
   parent: {fileID: 1116897603803227077}
+  profileFacingRoot: {fileID: 0}
 --- !u!114 &7252915385596735318
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -15484,7 +15485,7 @@ ParticleSystemRenderer:
   m_VertexStreams: 00010304
   m_UseCustomTrailVertexStreams: 0
   m_TrailVertexStreams: 00010304
-  m_Mesh: {fileID: 4579454407841743219, guid: 872c49f64a6b967469ffe8e33d8b819b, type: 3}
+  m_Mesh: {fileID: 4300000, guid: fd6020560feb0824980bd9e7d8a98956, type: 2}
   m_Mesh1: {fileID: -462981019419857548, guid: 69b103046efb4054ba7d8d3b472ceffb, type: 3}
   m_Mesh2: {fileID: 4579454407841743219, guid: 63d651b848d6f0a45bcf86eeca20d727, type: 3}
   m_Mesh3: {fileID: 0}

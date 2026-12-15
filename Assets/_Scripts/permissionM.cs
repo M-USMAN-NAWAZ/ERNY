@@ -1,462 +1,248 @@
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
-using System;
 using UnityEngine.UI;
-using UnityEngine.Android;
 using Firebase.Messaging;
-using Firebase;
-#if UNITY_IOS
-     
-using UnityEngine.iOS;
-
-
+#if UNITY_IOS && !UNITY_EDITOR
+using System.Runtime.InteropServices;
 using Unity.Notifications.iOS;
+#elif UNITY_ANDROID && !UNITY_EDITOR
+using System;
+using UnityEngine.Android;
 #endif
+
 public class permissionM : MonoBehaviour
 {
     public Image mic, camera, gallery, NOTIFICATION;
     public Sprite grantedcam, grantedmic, grantedgallery, grantednotification;
     public GameObject permissionpanel, legendpanel, screenLoader;
     public Sprite rejectedcam, rejectedmic, rejectedgallery, rejectednotification;
-#if PLATFORM_ANDROID
-    private bool galleryPermissionPending;
-#endif
-    // Start is called before the first frame update
-    void Start()
+    public int checknotify;
+
+    private enum PermissionKind { Camera, Microphone, Gallery, Notifications }
+    private enum PermissionResult { Unanswered, Granted, Denied, Restricted }
+    private Sprite neutralCamera, neutralMic, neutralGallery, neutralNotification;
+    private PermissionKind requestedPermission;
+    private bool requestPending, advancing;
+
+    private void Awake()
+    {
+        neutralCamera = camera?.sprite;
+        neutralMic = mic?.sprite;
+        neutralGallery = gallery?.sprite;
+        neutralNotification = NOTIFICATION?.sprite;
+    }
+
+    private void Start()
     {
         checknotify = 0;
-
-        SplashLoad.camera = 0;
-        SplashLoad.gallery = 0;
-        SplashLoad.microphone = 0;
-
-        Debug.Log("Tutorial Sceen Loaded");
+        SplashLoad.camera = SplashLoad.gallery = SplashLoad.microphone = 0;
     }
 
-    public void askformicrophoepermission()
-    {
-#if UNITY_IOS
-        
-            Application.RequestUserAuthorization(UserAuthorization.Microphone);
-            Invoke("checkpmicermission", 1);
+    public void askforcamerapermission() => RequestPermission(PermissionKind.Camera);
+    public void askformicrophoepermission() => RequestPermission(PermissionKind.Microphone);
+    public void askforgallerymission() => RequestPermission(PermissionKind.Gallery);
 
-        
-#endif
-#if PLATFORM_ANDROID
-        if (!Permission.HasUserAuthorizedPermission(Permission.Microphone))
-        {
-            Permission.RequestUserPermission(Permission.Microphone);
-            Invoke("checkpmicermission", 1);
-        }
-#endif
+    private bool BeginRequest(PermissionKind kind)
+    {
+        if (requestPending || advancing) return false;
+        requestedPermission = kind;
+        requestPending = true;
+        SetButton(kind, PermissionResult.Unanswered);
+        return true;
     }
 
-
-
-
-
-
-    public void checkpmicermission()
+    private void RequestPermission(PermissionKind kind)
     {
-#if UNITY_IOS
-
-
-        if (Application.HasUserAuthorization(UserAuthorization.Microphone))
+#if UNITY_IOS && !UNITY_EDITOR
+        if (!ReferenceEquals(iosRequestOwner, null) || !BeginRequest(kind)) return;
+        iosRequestOwner = this;
+        ErnyRequestTutorialPermission((int)kind, IosPermissionCompleted);
+#elif UNITY_ANDROID && !UNITY_EDITOR
+        if (!BeginRequest(kind)) return;
+        switch (kind)
         {
-            mic.sprite = grantedmic;
-            SplashLoad.microphone = 1;
-            PlayerPrefs.SetInt("mic", SplashLoad.microphone);
-            PlayerPrefs.Save();
-        }
-        else
-        {
-            mic.sprite = rejectedmic;
-            SplashLoad.microphone = 2;
-            PlayerPrefs.SetInt("mic", SplashLoad.microphone);
-            PlayerPrefs.Save();
-
-
-
-        }
-
-#endif
-
-#if PLATFORM_ANDROID
-
-        if (Permission.HasUserAuthorizedPermission(Permission.Microphone))
-        {
-            mic.sprite = grantedmic;
-            SplashLoad.microphone = 1;
-            PlayerPrefs.SetInt("mic", SplashLoad.microphone);
-            PlayerPrefs.Save();
-
-            Debug.Log("Mic assess given");
-        }
-        else
-        {
-            mic.sprite = rejectedmic;
-            SplashLoad.microphone = 2;
-            PlayerPrefs.SetInt("mic", SplashLoad.microphone);
-            PlayerPrefs.Save();
-
-            Debug.Log("Mic assess denied");
-
-        }
-
-#endif
-
-    }
-
-
-
-    public void askforcamerapermission()
-    {
-#if UNITY_IOS
-        if (!Application.HasUserAuthorization(UserAuthorization.WebCam))
-        {
-            Application.RequestUserAuthorization(UserAuthorization.WebCam);
-            Invoke("checkpcampermission", 1);
-
-        }
-#endif
-
-#if PLATFORM_ANDROID
-
-        if (!Permission.HasUserAuthorizedPermission(Permission.Camera))
-        {
-            Permission.RequestUserPermission(Permission.Camera);
-            Invoke("checkpcampermission", 1);
-        }
-        else
-        {
-            camera.sprite = grantedcam;
-            SplashLoad.camera = 1;
-            PlayerPrefs.SetInt("camera", SplashLoad.camera);
-            PlayerPrefs.Save();
+            case PermissionKind.Camera:
+                RequestAndroidPermission(Permission.Camera, CompleteRequest);
+                break;
+            case PermissionKind.Microphone:
+                RequestAndroidPermission(Permission.Microphone, CompleteRequest);
+                break;
+            case PermissionKind.Gallery:
+                RequestAndroidGalleryPermission();
+                break;
         }
 #endif
     }
-    public void checkpcampermission()
+
+    private void CompleteRequest(PermissionResult result)
     {
-#if UNITY_IOS
+        if (this == null || !requestPending) return;
+        requestPending = false;
+        SetButton(requestedPermission, result);
 
-
-        if (Application.HasUserAuthorization(UserAuthorization.WebCam))
+        // Preserve the onboarding values: 0 unanswered, 1 granted, 2 unavailable.
+        int state = result == PermissionResult.Granted ? 1 : result == PermissionResult.Unanswered ? 0 : 2;
+        switch (requestedPermission)
         {
-            camera.sprite = grantedcam;
-            SplashLoad.camera = 1;
-            PlayerPrefs.SetInt("camera", SplashLoad.camera);
-            PlayerPrefs.Save();
-        }
-        else
-        {
-            camera.sprite = rejectedcam;
-            SplashLoad.camera = 2;
-            PlayerPrefs.SetInt("camera", SplashLoad.camera);
-            PlayerPrefs.Save();
-        }
-
-
-#endif
-#if PLATFORM_ANDROID
-
-        if (Permission.HasUserAuthorizedPermission(Permission.Camera))
-        {
-            camera.sprite = grantedcam;
-            SplashLoad.camera = 1;
-            PlayerPrefs.SetInt("camera", SplashLoad.camera);
-            PlayerPrefs.Save();
-
-            Debug.Log("Camera assess given");
-        }
-        else
-        {
-            camera.sprite = rejectedcam;
-            SplashLoad.camera = 2;
-            PlayerPrefs.SetInt("camera", SplashLoad.camera);
-            PlayerPrefs.Save();
-            Debug.Log("Camera assess denied");
-        }
-#endif
-
-
-    }
-
-    public void askforgallerymission()
-    {
-
-
-
-#if PLATFORM_ANDROID
-
-        if (galleryPermissionPending)
-            return;
-
-        galleryPermissionPending = true;
-        NativeGallery.RequestPermissionAsync(readPermission =>
-        {
-            if (this == null)
+            case PermissionKind.Camera:
+                SplashLoad.camera = state;
+                PlayerPrefs.SetInt("camera", state);
+                break;
+            case PermissionKind.Microphone:
+                SplashLoad.microphone = state;
+                PlayerPrefs.SetInt("mic", state);
+                break;
+            case PermissionKind.Gallery:
+                SplashLoad.gallery = state;
+                PlayerPrefs.SetInt("gallery", state);
+                break;
+            case PermissionKind.Notifications:
+                if (result != PermissionResult.Unanswered) baselink.firebaseioscheck = 1;
                 return;
+        }
+        PlayerPrefs.Save();
+    }
 
-            if (readPermission != NativeGallery.Permission.Granted)
+    private void SetButton(PermissionKind kind, PermissionResult result)
+    {
+        switch (kind)
+        {
+            case PermissionKind.Camera:
+                SetSprite(camera, neutralCamera, grantedcam, rejectedcam, result);
+                break;
+            case PermissionKind.Microphone:
+                SetSprite(mic, neutralMic, grantedmic, rejectedmic, result);
+                break;
+            case PermissionKind.Gallery:
+                SetSprite(gallery, neutralGallery, grantedgallery, rejectedgallery, result);
+                break;
+            case PermissionKind.Notifications:
+                SetSprite(NOTIFICATION, neutralNotification, grantednotification, rejectednotification, result);
+                break;
+        }
+    }
+
+    private static void SetSprite(Image image, Sprite neutral, Sprite granted, Sprite denied, PermissionResult result)
+    {
+        if (image == null) return;
+        image.sprite = result == PermissionResult.Granted ? granted
+            : result == PermissionResult.Denied ? denied : neutral;
+    }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+    private void RequestAndroidGalleryPermission()
+    {
+        if (NativeGallery.CheckPermission(NativeGallery.PermissionType.Read, NativeGallery.MediaType.Image) ==
+            NativeGallery.Permission.Granted)
+            RequestAndroidGalleryWrite();
+        else
+            RequestAndroidPermission("android.permission.READ_EXTERNAL_STORAGE", result =>
             {
-                FinishAndroidGalleryPermission();
-                return;
-            }
-
-            NativeGallery.RequestPermissionAsync(_ => FinishAndroidGalleryPermission(),
-                NativeGallery.PermissionType.Write, NativeGallery.MediaType.Image);
-        }, NativeGallery.PermissionType.Read, NativeGallery.MediaType.Image);
-#endif
-
-#if UNITY_IOS
-
-
-
-
-        NativeGallery.RequestPermission(NativeGallery.PermissionType.Read, NativeGallery.MediaType.Image);
-        NativeGallery.RequestPermission(NativeGallery.PermissionType.Write, NativeGallery.MediaType.Image);
-
-        Invoke("checkpgallerypermission", 1);
-#endif
-
-
-
-
-
-
+                if (this == null) return;
+                if (result == PermissionResult.Granted) RequestAndroidGalleryWrite();
+                else CompleteRequest(result);
+            });
     }
 
-#if PLATFORM_ANDROID
-    private void FinishAndroidGalleryPermission()
+    private void RequestAndroidGalleryWrite()
     {
-        if (this == null)
+        if (NativeGallery.CheckPermission(NativeGallery.PermissionType.Write, NativeGallery.MediaType.Image) ==
+            NativeGallery.Permission.Granted)
+            CompleteRequest(PermissionResult.Granted);
+        else
+            RequestAndroidPermission("android.permission.WRITE_EXTERNAL_STORAGE", CompleteRequest);
+    }
+
+    private static void RequestAndroidPermission(string permission, Action<PermissionResult> complete)
+    {
+        if (Permission.HasUserAuthorizedPermission(permission))
+        {
+            complete(PermissionResult.Granted);
             return;
+        }
 
-        galleryPermissionPending = false;
-        checkpgallerypermission();
+        void Finish(PermissionResult result)
+        {
+            var callback = complete;
+            complete = null;
+            callback?.Invoke(result);
+        }
+
+        var callbacks = new PermissionCallbacks();
+        callbacks.PermissionGranted += _ => Finish(PermissionResult.Granted);
+        callbacks.PermissionDenied += _ => Finish(PermissionResult.Denied);
+        callbacks.PermissionDeniedAndDontAskAgain += _ => Finish(PermissionResult.Denied);
+        callbacks.PermissionRequestDismissed += _ => Finish(PermissionResult.Unanswered);
+        Permission.RequestUserPermission(permission, callbacks);
     }
 #endif
 
-    public void checkpgallerypermission()
-    {
-#if PLATFORM_ANDROID
-
-
-        NativeGallery.Permission permission = NativeGallery.CheckPermission(NativeGallery.PermissionType.Read, NativeGallery.MediaType.Image);
-
-        NativeGallery.Permission permissionw = NativeGallery.CheckPermission(NativeGallery.PermissionType.Write, NativeGallery.MediaType.Image);
-        if (permission == NativeGallery.Permission.Granted && permissionw == NativeGallery.Permission.Granted)
-        {
-            gallery.sprite = grantedgallery;
-            SplashLoad.gallery = 1;
-            PlayerPrefs.SetInt("gallery", SplashLoad.gallery);
-            PlayerPrefs.Save();
-
-            Debug.Log("Gallery assess given");
-
-        }
-        else
-        {
-            gallery.sprite = rejectedgallery;
-            SplashLoad.gallery = 2;
-            PlayerPrefs.SetInt("gallery", SplashLoad.gallery);
-            PlayerPrefs.Save();
-
-            Debug.Log("gallery assess denied");
-        }
-
-#endif
-
-
-#if UNITY_IOS
-
-        NativeGallery.Permission permission = NativeGallery.CheckPermission(NativeGallery.PermissionType.Write, NativeGallery.MediaType.Image);
-        NativeGallery.Permission writepermission = NativeGallery.CheckPermission(NativeGallery.PermissionType.Write, NativeGallery.MediaType.Image);
-
-
-
-        if (permission == NativeGallery.Permission.Denied || writepermission == NativeGallery.Permission.Denied)
-        {
-            gallery.sprite = rejectedgallery;
-            SplashLoad.gallery = 2;
-            PlayerPrefs.SetInt("gallery", SplashLoad.gallery);
-            PlayerPrefs.Save();
-        }
-        else if (permission == NativeGallery.Permission.Granted && writepermission == NativeGallery.Permission.Granted)
-        {
-            gallery.sprite = grantedgallery;
-            SplashLoad.gallery = 1;
-            PlayerPrefs.SetInt("gallery", SplashLoad.gallery);
-            PlayerPrefs.Save();
-
-        }
-        else
-        {
-            gallery.sprite = rejectedgallery;
-            SplashLoad.gallery = 2;
-            PlayerPrefs.SetInt("gallery", SplashLoad.gallery);
-            PlayerPrefs.Save();
-
-
-
-        }
-
-#endif
-
-
-
-    }
-
-
-
-
-
-    public int checknotify;
     public void firebasecheck()
     {
-
-
-
-        Firebase.Messaging.FirebaseMessaging.TokenReceived += TokenRecieved;
-        Firebase.Messaging.FirebaseMessaging.MessageReceived += MessageRecieved;
-        SubscribeFunc();
-
-        StartCoroutine(check());
-
-    }
-    void SubscribeFunc()
-    {
-        Firebase.Messaging.FirebaseMessaging.SubscribeAsync("/topics/UsamaTKD");
-        checknotify = 1;
-
-    }
-
-    bool notificationsEnabled;
-    IEnumerator check()
-    {
-
-
-        yield return new WaitForSeconds(5);
-
-
-
-        if (notificationsEnabled)
+#if UNITY_IOS && !UNITY_EDITOR
+        if (!BeginRequest(PermissionKind.Notifications)) return;
+        if (checknotify == 0)
         {
-
-            baselink.firebaseioscheck += 1;
-            NOTIFICATION.sprite = grantednotification;
-            Debug.Log("Notifications are enabled.");
+            checknotify = 1;
+            FirebaseMessaging.TokenReceived += TokenRecieved;
+            FirebaseMessaging.MessageReceived += MessageRecieved;
+            FirebaseMessaging.SubscribeAsync("/topics/UsamaTKD");
         }
-        else
-        {
-            NOTIFICATION.sprite = rejectednotification;
-            Debug.Log("Notifications are disabled.");
-        }
-
-
-
-
-
+        StartCoroutine(RequestNotifications());
+#endif
     }
-    private void OnApplicationFocus(bool focus)
+
+    private void OnDestroy()
     {
-        if (focus && checknotify > 0)
-        {
+        if (checknotify == 0) return;
+        FirebaseMessaging.TokenReceived -= TokenRecieved;
+        FirebaseMessaging.MessageReceived -= MessageRecieved;
+    }
 
-            baselink.firebaseioscheck += 1;
-#if UNITY_IOS
-            StartCoroutine(RequestAuthorization());
+    private void MessageRecieved(object sender, MessageReceivedEventArgs e) =>
+        Debug.Log("Notification received: " + e.Message);
 
+    private void TokenRecieved(object sender, TokenReceivedEventArgs e) =>
+        Debug.Log("Firebase notification token received.");
+
+#if UNITY_IOS && !UNITY_EDITOR
+    private delegate void IosPermissionCallback(int result);
+    private static readonly IosPermissionCallback IosPermissionCompleted = OnIosPermissionResult;
+    private static permissionM iosRequestOwner;
+
+    [DllImport("__Internal")]
+    private static extern void ErnyRequestTutorialPermission(int permission, IosPermissionCallback callback);
+
+    [AOT.MonoPInvokeCallback(typeof(IosPermissionCallback))]
+    private static void OnIosPermissionResult(int result)
+    {
+        var owner = iosRequestOwner;
+        iosRequestOwner = null;
+        if (owner != null) owner.CompleteRequest((PermissionResult)result);
+    }
+
+    private IEnumerator RequestNotifications()
+    {
+        using var request = new AuthorizationRequest(
+            AuthorizationOption.ProvidesAppNotificationSettings | AuthorizationOption.Badge | AuthorizationOption.Alert, true);
+        while (!request.IsFinished) yield return null;
+
+        var result = request.Granted ? PermissionResult.Granted
+            : string.IsNullOrEmpty(request.Error) ? PermissionResult.Denied : PermissionResult.Unanswered;
+        if (result == PermissionResult.Unanswered && !string.IsNullOrEmpty(request.Error))
+            Debug.LogWarning("Notification authorization could not be completed: " + request.Error);
+        CompleteRequest(result);
+    }
 #endif
 
-
-
-        }
-    }
-    private void MessageRecieved(object sender, MessageReceivedEventArgs e)
+    private void Update()
     {
-
-        Debug.Log("Nitification Recieved: " + e.Message);
-    }
-
-    private void TokenRecieved(object sender, TokenReceivedEventArgs e)
-    {
-
-
-
-
-
-
-        Debug.Log("Token Recieved: " + e.Token);
-
-
-    }
-
-
-
-
-
-
+        if (advancing || requestPending || SplashLoad.camera == 0 || SplashLoad.gallery == 0 || SplashLoad.microphone == 0)
+            return;
 #if UNITY_IOS
-
-
-    IEnumerator RequestAuthorization()
-    {
-        var authorizationOption = AuthorizationOption.ProvidesAppNotificationSettings | AuthorizationOption.Badge|AuthorizationOption.Alert;
-        using (var req = new AuthorizationRequest(authorizationOption, true))
-        {
-            while (!req.IsFinished)
-            {
-                yield return null;
-            };
-
-            string res = "\n RequestAuthorization:";
-            res += "\n finished: " + req.IsFinished;
-            notificationsEnabled =  req.Granted;
-            res += "\n error:  " + req.Error;
-            res += "\n deviceToken:  " + req.DeviceToken;
-            Debug.Log(res);
-
-        }
-        if (notificationsEnabled)
-        {
-            NOTIFICATION.sprite = grantednotification;
-            Debug.Log("Notifications are enabled.");
-        }
-        else
-        {
-            NOTIFICATION.sprite = rejectednotification;
-            Debug.Log("Notifications are disabled.");
-        }
-    }
-#else
+        if (baselink.firebaseioscheck == 0) return;
 #endif
-    // Update is called once per frame
-    void Update()
-    {
-        if ((SplashLoad.camera == 1 || SplashLoad.camera == 2) && (SplashLoad.gallery == 1 || SplashLoad.gallery == 2) && (SplashLoad.microphone == 1 || SplashLoad.microphone == 2))
-        {
-#if UNITY_IOS
-            if (baselink.firebaseioscheck > 0)
-            {
-                screenLoader.GetComponent<LevelManager>().loadLevelNow(2);
-                //legendpanel.SetActive(true);
-                //permissionpanel.SetActive(false);
-            }
-#else
-
-            screenLoader.GetComponent<LevelManager>().loadLevelNow(2);
-            //legendpanel.SetActive(true);
-            //permissionpanel.SetActive(false);
-
-#endif
-        }
-
-
-
-
-
+        advancing = true;
+        screenLoader.GetComponent<LevelManager>().loadLevelNow(2);
     }
 }

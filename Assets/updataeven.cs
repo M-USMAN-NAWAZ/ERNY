@@ -111,12 +111,12 @@ public class updataeven : MonoBehaviour
 
                 if (eventnamechecker[i].ToLower() ==eventgetter.instance.disney100medal[c].ToLower() && dropyear.value == 1)
                 {
-                    if (eventnamechecker.Length >= i + 1)
+                    if (eventnamechecker.Length > i + 1)
                     {
                         if (eventnamechecker[i + 1].ToLower() == eventgetter.instance.disney100medal[c + 1].ToLower())
                         {
 
-                            if (eventnamechecker.Length >= i + 2)
+                            if (eventnamechecker.Length > i + 2)
                             {
 
                                 if (eventnamechecker[i + 2].ToLower() == eventgetter.instance.disney100medal[c + 2].ToLower())

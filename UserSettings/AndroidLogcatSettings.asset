@@ -3,7 +3,7 @@
     "m_SelectedProcess": {
         "deviceId": "18121FDF60022T",
         "name": "com.blingar.app",
-        "processId": 3736,
+        "processId": 29276,
         "exited": false
     },
     "m_SelectedPriority": 0,
@@ -18,6 +18,42 @@
             "deviceId": "18121FDF60022T",
             "name": "com.blingar.app",
             "processId": 3736,
+            "exited": false
+        },
+        {
+            "deviceId": "18121FDF60022T",
+            "name": "com.blingar.app",
+            "processId": 20814,
+            "exited": false
+        },
+        {
+            "deviceId": "18121FDF60022T",
+            "name": "com.blingar.app",
+            "processId": 21647,
+            "exited": false
+        },
+        {
+            "deviceId": "18121FDF60022T",
+            "name": "com.blingar.app",
+            "processId": 22381,
+            "exited": false
+        },
+        {
+            "deviceId": "18121FDF60022T",
+            "name": "com.blingar.app",
+            "processId": 25315,
+            "exited": false
+        },
+        {
+            "deviceId": "18121FDF60022T",
+            "name": "com.blingar.app",
+            "processId": 26886,
+            "exited": false
+        },
+        {
+            "deviceId": "18121FDF60022T",
+            "name": "com.blingar.app",
+            "processId": 29276,
             "exited": false
         }
     ],
