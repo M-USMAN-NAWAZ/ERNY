@@ -3642,7 +3642,8 @@ public static int checkappopened;
         var card = canv.GetComponentsInChildren<recievedata>(true).FirstOrDefault(candidate => candidate.update != null);
         if (discovery == null || card == null) return false;
 
-        bool openCard = RunSignupRaceSearch.ShouldOpenDiscoveredRaceCard(race.eventDate, race.time, EventDateParser.Today);
+        bool openCard = !newlyAdded &&
+            RunSignupRaceSearch.ShouldOpenDiscoveredRaceCard(race.eventDate, race.time, EventDateParser.Today);
         race.eventDate = day.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
         race.eventdatetoshow = race.eventDate;
         if (!RunSignupRaceSearch.HasRecordedFinishTime(race.time)) race.time = "00:00:00";
@@ -3669,13 +3670,13 @@ public static int checkappopened;
             return true;
         }
 
-        card.edit();
+        card.EditRace(enterRaceDetailsManually: newlyAdded);
         updateon();
         CanRefresh();
         card.update.TurnOnTheUpdateAgain();
         if (newlyAdded)
             ShowMessagePopup(RunSignupAddedTitle,
-                "Set your distance now to keep your races sorted and have any new PRs count.", false);
+                "Select the race date to save your badge. Distance is optional.", false);
         return true;
     }
 

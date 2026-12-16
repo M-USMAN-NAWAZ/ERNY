@@ -363,7 +363,7 @@ public HorizontalLayoutGroup layoutGroup;
 
         string importUrl = myeventclass.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url;
         if (FutureEventCountdown.IsFutureEvent(myeventclass.eventDate) ||
-            RunSignupRaceSearch.NeedsRaceDetails(importUrl, myeventclass.distance?.istance, myeventclass.time))
+            RunSignupRaceSearch.NeedsRaceDetails(importUrl, myeventclass.time))
         {
             recievedata eventCard = GameObject.Find("eventlist").GetComponent<recievedata>();
             eventCard.eventdatetoshow = myeventclass.eventDate;
@@ -700,7 +700,7 @@ public HorizontalLayoutGroup layoutGroup;
     {
         string importUrl = myeventclass.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url;
         if (FutureEventCountdown.IsFutureEvent(myeventclass.eventDate) ||
-            RunSignupRaceSearch.NeedsRaceDetails(importUrl, myeventclass.distance?.istance, myeventclass.time))
+            RunSignupRaceSearch.NeedsRaceDetails(importUrl, myeventclass.time))
             return;
 
         if (EventGalleryViewer.Instance == null)

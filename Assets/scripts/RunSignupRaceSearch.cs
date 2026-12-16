@@ -60,11 +60,8 @@ public static class RunSignupRaceSearch
             (hours > 0 || minutes > 0 || seconds > 0);
     }
 
-    internal static bool NeedsRaceDetails(string importUrl, string distance, string time) =>
-        IsRunSignupImport(importUrl) && (!HasNonZeroDigit(distance) || !HasNonZeroDigit(time));
-
-    private static bool HasNonZeroDigit(string value) =>
-        value != null && value.Any(c => c >= '1' && c <= '9');
+    internal static bool NeedsRaceDetails(string importUrl, string time) =>
+        IsRunSignupImport(importUrl) && (time == null || !time.Any(c => c >= '1' && c <= '9'));
 
     internal static DateTime PeriodBound(DateTime date, DatePrecision precision, bool from) => precision switch
     {
