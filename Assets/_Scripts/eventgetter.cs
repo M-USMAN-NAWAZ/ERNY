@@ -1369,7 +1369,7 @@ requestSendEmail();
         popuppanel.pp.Play("popp");
         popuppanel.header.text = "Insider tip!";
        // string tex = "Disney";
-        string newtext = "To get the correct Blinget, enter the official Event Name and date of your race.";
+        string newtext = "To get the correct Blinget, enter the official Race Name and date of your race.";
         popuppanel.description.text = newtext;
         UpgradeBtn.SetActive(false);
     }
@@ -2227,7 +2227,7 @@ public static int checkappopened;
 
     private void Start()
     {
-        EventLinkInput.HideInlineFields(linksurl, links);
+        EventLinkInput.BindDraft(linksurl, links, linksprites);
         
         //Debug.Log("I am able to go inside the eventgertter start");
         CalendarScreenController.EnsureCreated(this);
@@ -3510,35 +3510,7 @@ public static int checkappopened;
         pops.instance.pp.Play("popp");
     }
 
-    private static string DiscoveredRaceName(RaceDiscoveryController.RaceResult race, RaceDiscoveryController.RaceEntry entry)
-    {
-        return race.entries?.Length > 1 && !string.Equals(race.name, entry.name, StringComparison.OrdinalIgnoreCase)
-            ? race.name + " - " + entry.name : race.name;
-    }
-
-    internal static bool HasDiscoveredRace(RaceDiscoveryController.RaceResult race)
-    {
-        if (race == null || ApiRequestGenerator.guestlogin != 0) return false;
-        return PRracerecord.instance?.reacerecords?.Any(record =>
-            record != null && MatchesDiscoveredRace(race, record.eventName, record.eventDate, record.city,
-                record.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url)) == true;
-    }
-
-    private static bool MatchesDiscoveredRace(RaceDiscoveryController.RaceResult race, string name, string date,
-        string city, string importUrl)
-    {
-        if (!EventDateParser.TryParse(date, out DateTime day)) return false;
-        bool sameName = string.Equals(name, race.name, StringComparison.OrdinalIgnoreCase);
-        bool sameCity = string.Equals(city, race.location, StringComparison.OrdinalIgnoreCase);
-        bool sameListing = RunSignupRaceSearch.IsRunSignupImport(importUrl) &&
-            string.Equals(importUrl.TrimEnd('/'), race.url?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
-        return (day == race.sortDate.Date && (sameListing || sameCity && sameName)) ||
-            race.entries?.Any(entry => entry.date.Date == day &&
-                (sameListing || sameCity && (sameName ||
-                 string.Equals(name, DiscoveredRaceName(race, entry), StringComparison.OrdinalIgnoreCase)))) == true;
-    }
-
-    internal void OpenOrSaveDiscoveredRace(RaceDiscoveryController.RaceResult race,
+    internal void SaveDiscoveredRace(RaceDiscoveryController.RaceResult race,
         Action<string> complete, Action onOpenPlanLimit)
     {
         if (ApiRequestGenerator.guestlogin != 0 || string.IsNullOrEmpty(apigetter.jwt))
@@ -3568,13 +3540,13 @@ public static int checkappopened;
                 new Link { title = RunSignupRaceSearch.ImportLinkTitle, url = race.url }
             }
         };
-        StartCoroutine(OpenOrSaveDiscoveredRace(race, data, complete, onOpenPlanLimit));
+        StartCoroutine(SaveDiscoveredRace(race, data, complete, onOpenPlanLimit));
     }
 
-    private IEnumerator OpenOrSaveDiscoveredRace(RaceDiscoveryController.RaceResult race, eventdata2send data,
+    private IEnumerator SaveDiscoveredRace(RaceDiscoveryController.RaceResult race, eventdata2send data,
         Action<string> complete, Action onOpenPlanLimit)
     {
-        // Read the latest saved finish time and avoid adding a duplicate from a stale profile cache.
+        // Use the latest saved races to enforce the Open plan's yearly limit.
         using var request = new UnityWebRequest(baseurl + "/v1/event/user?type=des&sort=eventDate", UnityWebRequest.kHttpVerbPOST);
         request.SetRequestHeader("Authorization", "Bearer " + apigetter.jwt);
         request.SetRequestHeader("Content-Type", "application/json");
@@ -3591,21 +3563,8 @@ public static int checkappopened;
 
         if (races?.success != true || races.response == null)
         {
-            complete(request.responseCode == 401 ? "Your session expired. Sign in again to open this race."
+            complete(request.responseCode == 401 ? "Your session expired. Sign in again to add this race."
                 : "Couldn't check your saved races. Please try again.");
-            yield break;
-        }
-
-        var saved = races.response.Where(record => !string.IsNullOrEmpty(record?._id) &&
-                MatchesDiscoveredRace(race, record.eventName, record.eventDate, record.city,
-                    record.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url))
-            .OrderByDescending(record => EventDateParser.TryParse(record.eventDate, out DateTime day) &&
-                day == race.sortDate.Date).FirstOrDefault();
-        if (saved != null)
-        {
-            var existing = Newtonsoft.Json.Linq.JObject.FromObject(saved).ToObject<recievedata.mydata>();
-            existing.galleryImages = saved.galleryImages;
-            complete(OpenDiscoveredRace(existing, newlyAdded: false) ? null : "Couldn't open this race in Erny.");
             yield break;
         }
 
@@ -3632,10 +3591,10 @@ public static int checkappopened;
         if (EventDateParser.TryParse(saved.eventDate, out _)) race.eventDate = saved.eventDate;
         race.time = saved.time ?? race.time;
         race._id = saved._id;
-        return OpenDiscoveredRace(race, newlyAdded: true);
+        return OpenDiscoveredRace(race);
     }
 
-    private bool OpenDiscoveredRace(recievedata.mydata race, bool newlyAdded)
+    private bool OpenDiscoveredRace(recievedata.mydata race)
     {
         if (race == null || canv == null || !EventDateParser.TryParse(race.eventDate, out DateTime day)) return false;
         var discovery = RaceDiscoveryController.Instance;
@@ -3670,12 +3629,16 @@ public static int checkappopened;
         }
 
         card.edit();
+        card.update.date.text = string.Empty;
+        card.update.dropmonth.SetValueWithoutNotify(0);
+        card.update.dropdate.SetValueWithoutNotify(0);
+        card.update.dropyear.SetValueWithoutNotify(0);
+
         updateon();
         CanRefresh();
         card.update.TurnOnTheUpdateAgain();
-        if (newlyAdded)
-            ShowMessagePopup(RunSignupAddedTitle,
-                "Set your distance now to keep your races sorted and have any new PRs count.", false);
+        ShowMessagePopup(RunSignupAddedTitle,
+            "Set your distance and date now to keep your races sorted and have any new PRs count.", false);
         return true;
     }
 

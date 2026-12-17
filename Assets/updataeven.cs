@@ -397,7 +397,7 @@ public class updataeven : MonoBehaviour
     void Start()
     {
         instance = this;
-        EventLinkInput.HideInlineFields(linksurl, links);
+        EventLinkInput.BindDraft(linksurl, links, linksprites);
 
         baseurl = baselink.Url;
         sizeofgoal = goalscroll.content.sizeDelta;
@@ -784,6 +784,12 @@ public class updataeven : MonoBehaviour
     {
         if (RunSignupRaceSearch.IsRunSignupImport(runSignupImportUrl))
         {
+            if (dropmonth.value == 0 || dropdate.value == 0 || dropyear.value == 0)
+            {
+                eventgetter.instance.ShowMessagePopup("Select a race date", "Choose a month, day, and year before saving.", false);
+                return;
+            }
+
             firstdistance = d1.text;
             seconddistance = d2.text;
             thirddistance = d3.text;

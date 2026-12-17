@@ -125,19 +125,10 @@ public static class RaceDiscoverySetup
         bool installed = new SerializedObject(controller).FindProperty("racePanel").objectReferenceValue != null;
         if (!installed) Undo.RecordObject(controller, "Add race web view UI");
         var panel = controller.CreateEditableRacePage();
-        var serialized = new SerializedObject(controller);
-        var addedIcon = serialized.FindProperty("addedRaceIcon");
-        bool assignedIcon = false;
-        if (addedIcon.objectReferenceValue == null)
-        {
-            addedIcon.objectReferenceValue = AssetDatabase.LoadAssetAtPath<Sprite>(
-                "Assets/UI/NewErny_UI/Discover RunSignup Ui/Asset 8@4x.png");
-            assignedIcon = serialized.ApplyModifiedProperties();
-        }
         string result = "Race web view UI already exists in the scene.";
-        if (!installed) Undo.RegisterCreatedObjectUndo(panel, "Add race web view UI");
-        if (!installed || assignedIcon)
+        if (!installed)
         {
+            Undo.RegisterCreatedObjectUndo(panel, "Add race web view UI");
             EditorSceneManager.MarkSceneDirty(scene);
             result = !wasDirty && EditorSceneManager.SaveScene(scene)
                 ? "Race web view UI saved."

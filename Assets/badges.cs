@@ -42,6 +42,9 @@ public class badges : MonoBehaviour
     private bool badgeAlertCheckQueued;
     private Coroutine badgeListRoutine;
     private bool badgeListRefreshQueued;
+    private bool hasRenderedBadgeList;
+    private GameObject badgeListSpinner;
+    private CanvasGroup badgeListVisibility;
 
     IEnumerator disable()
     {
@@ -161,6 +164,7 @@ public class badges : MonoBehaviour
             StopCoroutine(badgeListRoutine);
         badgeListRoutine = null;
         badgeListRefreshQueued = false;
+        SetInitialBadgeLoading(false);
     }
     public class EVENtreciver
     {
@@ -367,6 +371,7 @@ public class badges : MonoBehaviour
     {
         try
         {
+            SetInitialBadgeLoading(true);
             do
             {
                 badgeListRefreshQueued = false;
@@ -376,19 +381,56 @@ public class badges : MonoBehaviour
         }
         finally
         {
+            SetInitialBadgeLoading(false);
             badgeListRoutine = null;
         }
+    }
+
+    private void SetInitialBadgeLoading(bool visible)
+    {
+        if (visible)
+        {
+            if (hasRenderedBadgeList) return;
+            if (badgeListSpinner == null)
+                badgeListSpinner = eventgetter.instance?.CreateListSpinner((RectTransform)badgesscroll.transform);
+            if (badgeListSpinner == null) return;
+            if (badgeListVisibility == null)
+                badgeListVisibility = badgesscroll.gameObject.AddComponent<CanvasGroup>();
+        }
+
+        if (badgeListVisibility != null)
+        {
+            badgeListVisibility.alpha = visible ? 0f : 1f;
+            badgeListVisibility.interactable = !visible;
+            badgeListVisibility.blocksRaycasts = !visible;
+        }
+        if (badgeListSpinner != null)
+            badgeListSpinner.SetActive(visible);
+    }
+
+    private void ClearBadgeList()
+    {
+        RectTransform content = badgesscroll.content;
+        foreach (Transform child in content)
+        {
+            child.gameObject.SetActive(false);
+            Destroy(child.gameObject);
+        }
+        content.sizeDelta = singleitemsize;
     }
 
     private IEnumerator LoadBadgeList()
     {
         int page = 1;
         bool hasNextPage = true;
+        bool usePagination = true;
         string sessionToken = apigetter.jwt;
 
         while (hasNextPage)
         {
-            string url = baseurl + "/v1/badges?page=" + page + "&limit=40&paginate=true";
+            string url = baseurl + "/v1/badges";
+            if (usePagination)
+                url += "?page=" + page + "&limit=40&paginate=true";
             Root myDeserializedClass;
             using (UnityWebRequest request = UnityWebRequest.Get(url))
             {
@@ -397,28 +439,24 @@ public class badges : MonoBehaviour
                 yield return request.SendWebRequest();
                 if (sessionToken != apigetter.jwt)
                     yield break;
-                if (request.result != UnityWebRequest.Result.Success)
+                if (request.result != UnityWebRequest.Result.Success ||
+                    !TryReadBadgeList(request.downloadHandler.text, out myDeserializedClass))
                 {
-                    Debug.LogWarning($"Badge list failed (HTTP {request.responseCode}).");
-                    yield break;
-                }
-                if (!TryReadBadgeList(request.downloadHandler.text, out myDeserializedClass))
-                {
-                    Debug.LogWarning("Badge list returned an invalid response.");
+                    if (page == 1 && usePagination)
+                    {
+                        usePagination = false;
+                        continue;
+                    }
+
+                    Debug.LogWarning(request.result == UnityWebRequest.Result.Success
+                        ? "Badge list returned an invalid response."
+                        : $"Badge list failed (HTTP {request.responseCode}).");
                     yield break;
                 }
             }
 
             if (page == 1)
-            {
-                RectTransform content = badgesscroll.content;
-                foreach (Transform child in content)
-                {
-                    child.gameObject.SetActive(false);
-                    Destroy(child.gameObject);
-                }
-                content.sizeDelta = singleitemsize;
-            }
+                ClearBadgeList();
             currentvalue = myDeserializedClass.response.badges.Count;
             Debug.Log("badges: "+myDeserializedClass.response.badges.Count);
             int c = myDeserializedClass.response.badges.Count;
@@ -439,6 +477,7 @@ public class badges : MonoBehaviour
                     Debug.Log("yaho " + singleitemsize.y);
                 }
                 bool badgeMatched = false;
+                string badgeDateLabel = FormatBadgeDate(myDeserializedClass.response.badges[i].badgeDate);
 
                 for (int j = 0; j < Badgesname.Length; j++)
 
@@ -458,12 +497,7 @@ public class badges : MonoBehaviour
                         if (Badgesname[j] == "Blingar Sign Up")
                         {
                             GameObject obj = Instantiate(Badges[j], badgetospawn.content);
-                            string date = myDeserializedClass.response.badges[i].badgeDate;
-                            obj.transform.GetChild(1).GetComponent<Text>().text =
-                                EventDateParser.TryParse(date, out DateTime day)
-                                    ? day.ToString("M/d/yyyy", CultureInfo.InvariantCulture)
-                                    : date;
-						    //obj.transform.GetChild(1).GetComponent<Text>().text = myDeserializedClass.response[i].badgeDate;
+                            obj.transform.GetChild(1).GetComponent<Text>().text = badgeDateLabel;
 
                             if(PlayerPrefs.GetInt("AutoOnce", 0) == 0 && currentvalue <= 1)
                             {
@@ -491,7 +525,7 @@ public class badges : MonoBehaviour
                             Debug.Log("Event name is this: " + myDeserializedClass.response.badges[i].eventName);
 
 
-                            obj.transform.GetChild(1).GetComponent<Text>().text = myDeserializedClass.response.badges[i].badgeDate;
+                            obj.transform.GetChild(1).GetComponent<Text>().text = badgeDateLabel;
 
                             if (obj.transform.GetComponent<badgetexthandler>().URL == null)
                             {
@@ -565,7 +599,7 @@ public class badges : MonoBehaviour
 
 
 
-                    obj.transform.GetChild(1).GetComponent<Text>().text = myDeserializedClass.response.badges[i].badgeDate;
+                    obj.transform.GetChild(1).GetComponent<Text>().text = badgeDateLabel;
 
                     if (obj.transform.GetComponent<badgetexthandler>().URL == null)
                     {
@@ -604,8 +638,14 @@ public class badges : MonoBehaviour
 
 
             }
+            if (!hasRenderedBadgeList)
+            {
+                hasRenderedBadgeList = true;
+                SetInitialBadgeLoading(false);
+            }
+
             // Pagination control
-            if (myDeserializedClass.response.pagination != null &&
+            if (usePagination && myDeserializedClass.response.pagination != null &&
                 myDeserializedClass.response.pagination.hasNextPage)
             {
                 page++;
@@ -622,6 +662,22 @@ public class badges : MonoBehaviour
     }
 
  
+
+    private static string FormatBadgeDate(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+
+        if (DateTime.TryParseExact(value, "M/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out _))
+            return value;
+
+        // The API can return a JavaScript date with a GMT offset and a time zone name.
+        int zoneIndex = value.IndexOf(" GMT", StringComparison.Ordinal);
+        string calendarDate = zoneIndex >= 0 ? value.Substring(0, zoneIndex) : value;
+        return EventDateParser.TryParse(calendarDate, out DateTime day)
+            ? day.ToString("M/d/yyyy", CultureInfo.InvariantCulture)
+            : value;
+    }
 
     private static bool TryReadBadgeList(string json, out Root response)
     {
@@ -640,11 +696,19 @@ public class badges : MonoBehaviour
     private void Awake()
     {
         instance = this;
+        singleitemsize = badgesscroll.content.sizeDelta;
+        if (ApiRequestGenerator.guestlogin == 0)
+        {
+            foreach (Transform preview in badgesscroll.content)
+            {
+                if (preview.childCount > 1 && preview.GetChild(1).TryGetComponent(out Text dateLabel))
+                    dateLabel.enabled = false;
+            }
+        }
 
         baseurl = baselink.Url;
         badgecount();
         coondition = PlayerPrefs.GetInt("BadgeAlertUnread_" + apigetter.id, 0);
-        singleitemsize = badgesscroll.content.sizeDelta;
         CheckBadgeAlert();
           if(PlayerPrefs.GetInt("OneTimeAppear", 0) == 1)
         {
@@ -654,6 +718,12 @@ public class badges : MonoBehaviour
             }
         }
        
+    }
+
+    private void Start()
+    {
+        if (ApiRequestGenerator.guestlogin == 0)
+            getbadges();
     }
 
     public class Badge

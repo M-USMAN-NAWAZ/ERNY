@@ -618,29 +618,39 @@ public sealed class EventPacketPanel : MonoBehaviour
         if (!CanDelete(slot)) return;
         var icon = slotArt[slot].rectTransform;
         if (deleteMask == null)
-        {
-            var template = EventGalleryPicker.Instance?.DeleteButtonTemplate;
-            if (template == null) return;
-
-            deleteMask = Rect("Packet delete mask", icon, .01f, .01f, .99f, .99f);
-            var maskImage = deleteMask.gameObject.AddComponent<Image>();
-            maskImage.sprite = CreateIconBackground();
-            maskImage.preserveAspect = true;
-            maskImage.alphaHitTestMinimumThreshold = .5f;
-            deleteMask.gameObject.AddComponent<Mask>().showMaskGraphic = false;
-
-            var deleteButton = Instantiate(template, deleteMask, false);
-            deleteButton.name = "Delete Packet Document";
-            // Overscan the taller trash sprite so it fills the entire circle.
-            Stretch((RectTransform)deleteButton.transform, -.085f, -.085f, 1.085f, 1.085f);
-            deleteButton.onClick.AddListener(DeleteSelectedDocument);
-        }
+            deleteMask = CreateDeleteOverlay(icon, "Delete Packet Document", DeleteSelectedDocument);
+        if (deleteMask == null) return;
 
         deleteMask.SetParent(icon, false);
         deleteMask.SetAsLastSibling();
         deleteSlot = slot;
         hideDeleteAt = Time.unscaledTime + GalleryThumbnailItem.DeleteRevealSeconds;
         deleteMask.gameObject.SetActive(true);
+    }
+
+    internal static RectTransform CreateDeleteOverlay(RectTransform icon, string buttonName, Action delete)
+    {
+        var template = EventGalleryPicker.Instance?.DeleteButtonTemplate;
+        if (template == null) return null;
+
+        var overlay = new GameObject(buttonName + " Mask", typeof(RectTransform), typeof(Image), typeof(Mask));
+        overlay.layer = icon.gameObject.layer;
+        var rect = (RectTransform)overlay.transform;
+        rect.SetParent(icon, false);
+        Stretch(rect, .01f, .01f, .99f, .99f);
+
+        var maskImage = overlay.GetComponent<Image>();
+        maskImage.sprite = CreateIconBackground();
+        maskImage.preserveAspect = true;
+        maskImage.alphaHitTestMinimumThreshold = .5f;
+        overlay.GetComponent<Mask>().showMaskGraphic = false;
+
+        var button = Instantiate(template, rect, false);
+        button.name = buttonName;
+        // Overscan the taller trash sprite so it fills the entire circle.
+        Stretch((RectTransform)button.transform, -.085f, -.085f, 1.085f, 1.085f);
+        button.onClick.AddListener(() => delete());
+        return rect;
     }
 
     private void HideDeleteButton()

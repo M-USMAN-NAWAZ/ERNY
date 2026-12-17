@@ -77,18 +77,13 @@ public sealed partial class RaceDiscoveryController : MonoBehaviour
     [SerializeField] private GameObject racePanel, confirmation;
     [SerializeField] private RectTransform webArea, raceActions;
     private Vector2 raceActionsRestingPosition;
-    [SerializeField] private Text raceAction, confirmationStatus, browserStatus;
-    [SerializeField] private Sprite addedRaceIcon;
+    [SerializeField] private Text confirmationStatus, browserStatus;
     [SerializeField] private Button raceBackButton, raceRegisterButton, checkoutBackButton, confirmRegistration;
     [SerializeField] private Dropdown eventChoice;
     [SerializeField] private InputField finishTime;
     private RaceResult selectedRace;
     private Uri raceAddress;
     private bool savingRace, browserAvailable, racePageBound;
-    private Image raceRegisterIcon, raceRegisterBackground;
-    private Color originalRegisterColor;
-    private Vector3 originalRegisterIconScale;
-    private bool originalIconAspect, raceAdded;
 
     public static void EnsureCreated(eventgetter owner)
     {
@@ -597,19 +592,6 @@ public sealed partial class RaceDiscoveryController : MonoBehaviour
         {
             racePageBound = true;
             raceActionsRestingPosition = raceActions.anchoredPosition;
-            raceRegisterBackground = raceRegisterButton.GetComponent<Image>();
-            if (raceRegisterBackground != null) originalRegisterColor = raceRegisterBackground.color;
-            raceRegisterIcon = raceRegisterButton.transform.Find("Register")?.GetComponent<Image>();
-            if (raceRegisterIcon != null)
-            {
-                originalIconAspect = raceRegisterIcon.preserveAspect;
-                originalRegisterIconScale = raceRegisterIcon.rectTransform.localScale;
-            }
-#if UNITY_EDITOR
-            if (addedRaceIcon == null)
-                addedRaceIcon = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(
-                    "Assets/UI/NewErny_UI/Discover RunSignup Ui/Asset 8@4x.png");
-#endif
             raceBackButton.onClick.AddListener(RaceBack);
             raceRegisterButton.onClick.AddListener(AddRace);
             checkoutBackButton.onClick.AddListener(RaceBack);
@@ -623,7 +605,6 @@ public sealed partial class RaceDiscoveryController : MonoBehaviour
         }
         selectedRace = race;
         raceAddress = address;
-        SetRaceAdded(eventgetter.HasDiscoveredRace(race));
         racePanel.transform.SetAsLastSibling();
         racePanel.SetActive(true);
         LoadRaceAddress(address);
@@ -645,7 +626,6 @@ public sealed partial class RaceDiscoveryController : MonoBehaviour
         Box("Divider", actions.transform, .33f, .15f, .34f, .85f, Color.white);
         raceRegisterButton = Button("Race Register", actions.transform, "Add", .38f, .09f, .95f, .91f);
         raceRegisterButton.GetComponent<Image>().color = Navy;
-        raceAction = raceRegisterButton.GetComponentInChildren<Text>();
 
         confirmation = Box("Add Registered Race", racePanel.transform, 0, 0, 1, 1, Color.white);
         var panel = confirmation.transform;
@@ -698,36 +678,15 @@ public sealed partial class RaceDiscoveryController : MonoBehaviour
         confirmationStatus.text = message;
     }
 
-    private void SetRaceAdded(bool added)
-    {
-        raceAdded = added;
-        bool showRunner = added && addedRaceIcon != null && raceRegisterIcon != null;
-        if (raceRegisterIcon != null)
-        {
-            raceRegisterIcon.overrideSprite = showRunner ? addedRaceIcon : null;
-            raceRegisterIcon.preserveAspect = showRunner || originalIconAspect;
-            raceRegisterIcon.rectTransform.localScale = showRunner
-                ? originalRegisterIconScale * 2.1f : originalRegisterIconScale;
-        }
-        if (raceRegisterBackground != null)
-        {
-            var color = originalRegisterColor;
-            // Keep the Image enabled as the button's raycast target.
-            if (showRunner) color.a = 0f;
-            raceRegisterBackground.color = color;
-        }
-        if (raceAction != null) raceAction.text = added ? "Added" : "Add";
-    }
-
     private void SaveRace()
     {
         savingRace = true;
         confirmRegistration.interactable = false;
-        confirmationStatus.text = raceAdded ? "Opening race..." : "Saving race...";
-        owner.OpenOrSaveDiscoveredRace(selectedRace, error => {
+        confirmationStatus.text = "Saving race...";
+        owner.SaveDiscoveredRace(selectedRace, error => {
             FinishRaceSave();
-            if (error == null) SetRaceAdded(true);
-            else if (confirmation.activeSelf) confirmationStatus.text = error;
+            if (error == null) return;
+            if (confirmation.activeSelf) confirmationStatus.text = error;
             else if (racePanel.activeInHierarchy) ShowSaveError(error);
         }, () => {
             FinishRaceSave();

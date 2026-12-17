@@ -16,7 +16,7 @@ internal sealed class EventPacketPreview : MonoBehaviour
     private string workFolder, sourcePath;
     private const long PageCacheLimit = 64L * 1024 * 1024;
     private const float PageGap = 24f;
-    private const float HeaderHeight = 168f;
+    private const float HeaderHeight = GalleryPreviewPanel.CloseButtonSize;
     private const float FooterHeight = 96f;
     private static readonly Rect FullPage = new Rect(0f, 0f, 1f, 1f);
     private Text message, pageNumber;
@@ -68,7 +68,7 @@ internal sealed class EventPacketPreview : MonoBehaviour
         viewer.message = viewer.Label("Opening document...", font, .16f, .42f, .84f, .58f);
         viewer.pageNumber = viewer.Label("", font, .36f, .055f, .64f, .125f);
         viewer.pageNumber.gameObject.SetActive(false);
-        viewer.AddCloseButton(font);
+        panel.EnsureCloseButton(font);
         viewer.UpdateSafeArea();
         panel.gameObject.SetActive(true);
         viewer.StartCoroutine(viewer.Load(address, localPath));
@@ -234,37 +234,6 @@ internal sealed class EventPacketPreview : MonoBehaviour
         for (int i = first; i <= last; i++)
             if (!renderedPages.ContainsKey(i) && !failedPages.Contains(i)) return i;
         return -1;
-    }
-
-    private void AddCloseButton(Font font)
-    {
-        var close = new GameObject("Close Packet Preview", typeof(RectTransform), typeof(Image), typeof(Button));
-        close.layer = gameObject.layer;
-        var rect = (RectTransform)close.transform;
-        rect.SetParent(preview.PreviewImage.rectTransform, false);
-        rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
-        rect.anchoredPosition = Vector2.zero;
-        rect.sizeDelta = new Vector2(HeaderHeight, HeaderHeight);
-        close.GetComponent<Image>().color = Color.clear;
-        var button = close.GetComponent<Button>();
-        button.onClick.AddListener(preview.ClosePreview);
-
-        if (preview.PacketCloseIcon == null)
-        {
-            Label("X", font, 0f, 0f, 1f, 1f).rectTransform.SetParent(rect, false);
-            return;
-        }
-
-        var icon = new GameObject("Close Icon", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
-        icon.gameObject.layer = gameObject.layer;
-        icon.rectTransform.SetParent(rect, false);
-        icon.rectTransform.anchorMin = new Vector2(.16f, .16f);
-        icon.rectTransform.anchorMax = new Vector2(.84f, .84f);
-        icon.rectTransform.offsetMin = icon.rectTransform.offsetMax = Vector2.zero;
-        icon.sprite = preview.PacketCloseIcon;
-        icon.preserveAspect = true;
-        icon.raycastTarget = false;
-        button.targetGraphic = icon;
     }
 
     private void UpdateSafeArea()

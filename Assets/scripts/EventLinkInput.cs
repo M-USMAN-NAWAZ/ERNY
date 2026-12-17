@@ -7,13 +7,25 @@ using UnityEngine.UI;
 
 internal static class EventLinkInput
 {
-    internal static void HideInlineFields(InputField[] fields, Toggle[] icons)
+    internal static void BindDraft(InputField[] fields, Toggle[] icons, GameObject[] indicators)
     {
-        if (fields == null || fields.Length == 0 || fields[0] == null) return;
+        if (fields == null || fields.Length == 0 || fields[0] == null || icons == null) return;
         foreach (var field in fields)
             if (field != null) field.gameObject.SetActive(false);
-        foreach (var icon in icons)
-            if (icon != null) icon.SetIsOnWithoutNotify(false);
+        for (int i = 0; i < icons.Length; i++)
+        {
+            var icon = icons[i];
+            if (icon == null) continue;
+            icon.SetIsOnWithoutNotify(false);
+
+            if (i >= fields.Length || fields[i] == null) continue;
+            var field = fields[i];
+            var indicator = indicators != null && i < indicators.Length ? indicators[i] : null;
+            var hold = icon.gameObject.AddComponent<EventPacketSlotHold>();
+            hold.BindLinkDelete((RectTransform)icon.transform,
+                () => icon.isActiveAndEnabled && icon.IsInteractable() && !string.IsNullOrWhiteSpace(field.text),
+                () => Commit(icon, field, indicator, string.Empty));
+        }
 
         var section = fields[0].transform.parent?.parent;
         if (section == null) return;
@@ -37,6 +49,16 @@ internal static class EventLinkInput
         if (icon == null || !icon.isOn) return;
         icon.SetIsOnWithoutNotify(false);
         if (field == null || !icon.isActiveAndEnabled) return;
+        icon.GetComponent<EventPacketSlotHold>()?.HideDelete();
+        if (!string.IsNullOrWhiteSpace(field.text))
+        {
+            if (TryNormalize(field.text, out string url))
+                Application.OpenURL(url);
+            else
+                eventgetter.instance?.ShowMessagePopup("Check the link", "This link is not a valid website URL.", false);
+            return;
+        }
+
         if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
 #if UNITY_EDITOR
         EventLinkEditorWindow.Open(label, field.text, value => Commit(icon, field, indicator, value));
