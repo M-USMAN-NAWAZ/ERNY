@@ -3601,7 +3601,6 @@ public static int checkappopened;
         var card = canv.GetComponentsInChildren<recievedata>(true).FirstOrDefault(candidate => candidate.update != null);
         if (discovery == null || card == null) return false;
 
-        bool openCard = RunSignupRaceSearch.ShouldOpenDiscoveredRaceCard(race.eventDate, race.time, EventDateParser.Today);
         race.eventDate = day.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture);
         race.eventdatetoshow = race.eventDate;
         if (!RunSignupRaceSearch.HasRecordedFinishTime(race.time)) race.time = "00:00:00";
@@ -3619,21 +3618,8 @@ public static int checkappopened;
         discovery.Hide();
         currentscreen = 1;
         updatescreen = 1;
-        if (openCard)
-        {
-            eventhandler = 2;
-            if (string.IsNullOrWhiteSpace(race.image)) race.image = null;
-            card.getdata();
-            openevent();
-            return true;
-        }
 
-        card.edit();
-        card.update.date.text = string.Empty;
-        card.update.dropmonth.SetValueWithoutNotify(0);
-        card.update.dropdate.SetValueWithoutNotify(0);
-        card.update.dropyear.SetValueWithoutNotify(0);
-
+        card.EditRace(enterRaceDetailsManually: true);
         updateon();
         CanRefresh();
         card.update.TurnOnTheUpdateAgain();

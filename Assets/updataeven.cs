@@ -31,6 +31,7 @@ public class updataeven : MonoBehaviour
     public GameObject loader;
     public string id, imagepath;
     internal string runSignupImportUrl;
+    internal bool requiresManualRaceDate;
     public string baseurl;
     public InputField Eventname;
     public string json2send;
@@ -780,16 +781,25 @@ public class updataeven : MonoBehaviour
     public GameObject saveLoader;
     public Button updateBtn;
 
+    private bool HasValidRaceDate()
+    {
+        int month = dropmonth.value;
+        int day = dropdate.value;
+        return month != 0 && day != 0 && dropyear.value != 0 &&
+            int.TryParse(dropyear.options[dropyear.value].text, out int year) &&
+            day <= DateTime.DaysInMonth(year, month);
+    }
+
     public void senddata()
     {
-        if (RunSignupRaceSearch.IsRunSignupImport(runSignupImportUrl))
+        bool isImportedRace = RunSignupRaceSearch.IsRunSignupImport(runSignupImportUrl);
+        if ((requiresManualRaceDate || isImportedRace) && !HasValidRaceDate())
         {
-            if (dropmonth.value == 0 || dropdate.value == 0 || dropyear.value == 0)
-            {
-                eventgetter.instance.ShowMessagePopup("Select a race date", "Choose a month, day, and year before saving.", false);
-                return;
-            }
-
+            eventgetter.instance.ShowMessagePopup("Race details", "Select a valid race date.", false);
+            return;
+        }
+        if (isImportedRace)
+        {
             firstdistance = d1.text;
             seconddistance = d2.text;
             thirddistance = d3.text;
@@ -1391,7 +1401,7 @@ public class updataeven : MonoBehaviour
         {
             var savedEvent = myDeserializedClass.response.@event;
             if (FutureEventCountdown.IsFutureEvent(savedEvent.eventDate) ||
-                RunSignupRaceSearch.NeedsRaceDetails(runSignupImportUrl, savedEvent.distance?.istance, savedEvent.time))
+                RunSignupRaceSearch.NeedsRaceDetails(runSignupImportUrl, savedEvent.time))
             {
                 EventGalleryPicker.Instance?.ResetImages();
                 loader.SetActive(false);
