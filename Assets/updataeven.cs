@@ -31,7 +31,6 @@ public class updataeven : MonoBehaviour
     public GameObject loader;
     public string id, imagepath;
     internal string runSignupImportUrl;
-    internal bool requiresManualRaceDate;
     public string baseurl;
     public InputField Eventname;
     public string json2send;
@@ -793,7 +792,7 @@ public class updataeven : MonoBehaviour
     public void senddata()
     {
         bool isImportedRace = RunSignupRaceSearch.IsRunSignupImport(runSignupImportUrl);
-        if ((requiresManualRaceDate || isImportedRace) && !HasValidRaceDate())
+        if (isImportedRace && !HasValidRaceDate())
         {
             eventgetter.instance.ShowMessagePopup("Race details", "Select a valid race date.", false);
             return;

@@ -55,6 +55,17 @@ public class permissionM : MonoBehaviour
     {
 #if UNITY_IOS && !UNITY_EDITOR
         if (!ReferenceEquals(iosRequestOwner, null) || !BeginRequest(kind)) return;
+        if (kind == PermissionKind.Gallery)
+        {
+            // NativeGallery uses the system picker and requests add-only access for saves.
+            NativeGallery.RequestPermission(NativeGallery.PermissionType.Read, NativeGallery.MediaType.Image);
+            NativeGallery.RequestPermissionAsync(result =>
+            {
+                CompleteRequest(result == NativeGallery.Permission.Granted ? PermissionResult.Granted :
+                    result == NativeGallery.Permission.ShouldAsk ? PermissionResult.Unanswered : PermissionResult.Denied);
+            }, NativeGallery.PermissionType.Write, NativeGallery.MediaType.Image);
+            return;
+        }
         iosRequestOwner = this;
         ErnyRequestTutorialPermission((int)kind, IosPermissionCompleted);
 #elif UNITY_ANDROID && !UNITY_EDITOR

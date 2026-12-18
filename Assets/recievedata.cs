@@ -381,12 +381,11 @@ public class recievedata : MonoBehaviour
     
 string[] textSplit ;
 
-    public void edit() => EditRace(enterRaceDetailsManually: false);
+    public void edit() => EditRace(enterDistanceManually: false);
 
-    internal void EditRace(bool enterRaceDetailsManually)
+    internal void EditRace(bool enterDistanceManually)
     {
         eventgetter.instance?.CloseRunSignupAddedPopup();
-        update.requiresManualRaceDate = enterRaceDetailsManually;
         update.runSignupImportUrl = myreceivedata.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url;
         EventLinkInput.ClearDraft(update.linksurl, update.linksprites);
 
@@ -401,7 +400,7 @@ string[] textSplit ;
 
         update.eventImage = myreceivedata.image;
         update.Eventname.text = myreceivedata.eventName;
-        update.date.text = enterRaceDetailsManually ? string.Empty : eventdatetoshow;
+        update.date.text = eventdatetoshow;
         //  example = myreceivedata.eventDate;
          textSplit = myreceivedata.time.Split(char.Parse(":"));
 
@@ -432,11 +431,11 @@ string[] textSplit ;
 
         //Debug.Log("timer " + update.time.text);
         textSplit = myreceivedata.distance.istance.Split(char.Parse("."));
-        update.d1.text = enterRaceDetailsManually ? string.Empty : textSplit[0];
-        update.d2.text = enterRaceDetailsManually ? string.Empty : textSplit[1];
-        update.d3.text = enterRaceDetailsManually ? string.Empty : textSplit[2];
+        update.d1.text = enterDistanceManually ? string.Empty : textSplit[0];
+        update.d2.text = enterDistanceManually ? string.Empty : textSplit[1];
+        update.d3.text = enterDistanceManually ? string.Empty : textSplit[2];
 
-        update.distancecomplete.text = enterRaceDetailsManually ? string.Empty : textSplit[0] + textSplit[1] + textSplit[2];
+        update.distancecomplete.text = enterDistanceManually ? string.Empty : textSplit[0] + textSplit[1] + textSplit[2];
         update.d1.DeactivateInputField();
        
         update.d2.DeactivateInputField();
@@ -463,20 +462,11 @@ string[] textSplit ;
             if (!update.dropyear.options.Exists(option => option.text == year))
                 update.dropyear.options.Add(new Dropdown.OptionData(year));
         }
-        if (enterRaceDetailsManually)
-        {
-            update.dropdate.SetValueWithoutNotify(0);
-            update.dropmonth.SetValueWithoutNotify(0);
-            update.dropyear.SetValueWithoutNotify(0);
-        }
-        else
-        {
-            textSplit = editDate.Split('/');
-            update.dropdate.value = int.Parse(textSplit[1]);
-            update.dropmonth.value = int.Parse(textSplit[0]);
-            int yearIndex = update.dropyear.options.FindIndex(option => option.text == textSplit[2]);
-            if (yearIndex >= 0) update.dropyear.value = yearIndex;
-        }
+        textSplit = editDate.Split('/');
+        update.dropdate.value = int.Parse(textSplit[1]);
+        update.dropmonth.value = int.Parse(textSplit[0]);
+        int yearIndex = update.dropyear.options.FindIndex(option => option.text == textSplit[2]);
+        if (yearIndex >= 0) update.dropyear.value = yearIndex;
 
 
 

@@ -3588,7 +3588,7 @@ public static int checkappopened;
         string importUrl = race?.links?.Find(link => link?.title == RunSignupRaceSearch.ImportLinkTitle)?.url;
         if (!RunSignupRaceSearch.IsRunSignupImport(importUrl)) return false;
 
-        if (EventDateParser.TryParse(saved.eventDate, out _)) race.eventDate = saved.eventDate;
+        if (!EventDateParser.TryParse(race.eventDate, out _)) race.eventDate = saved.eventDate;
         race.time = saved.time ?? race.time;
         race._id = saved._id;
         return OpenDiscoveredRace(race);
@@ -3619,7 +3619,7 @@ public static int checkappopened;
         currentscreen = 1;
         updatescreen = 1;
 
-        card.EditRace(enterRaceDetailsManually: true);
+        card.EditRace(enterDistanceManually: true);
         updateon();
         CanRefresh();
         card.update.TurnOnTheUpdateAgain();
